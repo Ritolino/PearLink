@@ -164,7 +164,8 @@ impl DropLinkApp {
             egui::Sense::click(),
         );
         let is_hovering_file = ui.ctx().input(|i| !i.raw.hovered_files.is_empty());
-        let border_color = if is_hovering_file || response.hovered() {
+        let is_hovered = ui.rect_contains_pointer(rect);
+        let border_color = if is_hovering_file || is_hovered {
             ACCENT
         } else {
             ui.visuals().widgets.noninteractive.bg_stroke.color
@@ -185,13 +186,19 @@ impl DropLinkApp {
                 .layout(egui::Layout::top_down(egui::Align::Center)),
         );
         child_ui.add_space(34.0);
-        child_ui.label(egui::RichText::new("📁").size(28.0));
+        child_ui.add(egui::Label::new(egui::RichText::new("📁").size(28.0)).selectable(false));
         child_ui.add_space(4.0);
-        child_ui.label(egui::RichText::new("Drop a file here to send").strong());
-        child_ui.label(
-            egui::RichText::new("or click here to browse your PC")
-                .weak()
-                .small(),
+        child_ui.add(
+            egui::Label::new(egui::RichText::new("Drop a file here to send").strong())
+                .selectable(false),
+        );
+        child_ui.add(
+            egui::Label::new(
+                egui::RichText::new("or click here to browse your PC")
+                    .weak()
+                    .small(),
+            )
+            .selectable(false),
         );
 
         if response.clicked() {
