@@ -1,3 +1,4 @@
+use super::updater::{UpdateCheckState, GITHUB_REPO_URL};
 use super::{apply_theme, copy_clipboard, read_clipboard, DropLinkApp, Screen, TransferPhase};
 use eframe::egui;
 use std::path::Path;
@@ -845,6 +846,63 @@ impl DropLinkApp {
                     .small()
                     .weak(),
             );
+        });
+
+        ui.add_space(12.0);
+        section_label(ui, "ABOUT & UPDATES");
+        ui.add_space(4.0);
+        card_frame(ui).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                if ui.button("GitHub Repository").clicked() {
+                    ui.ctx()
+                        .open_url(egui::OpenUrl::new_tab(GITHUB_REPO_URL));
+                }
+                let checking = matches!(self.update_state, UpdateCheckState::Checking);
+                if ui
+                    .add_enabled(!checking, egui::Button::new("Check for updates"))
+                    .clicked()
+                {
+                    self.start_update_check(ui.ctx());
+                }
+            });
+            match &self.update_state {
+                UpdateCheckState::Idle => {}
+                UpdateCheckState::Checking => {
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label("Checking GitHub for updates...");
+                    });
+                }
+                UpdateCheckState::UpToDate(v) => {
+                    ui.add_space(6.0);
+                    ui.label(
+                        egui::RichText::new(format!("✓ Up to date ({v})"))
+                            .small()
+                            .color(SUCCESS),
+                    );
+                }
+                UpdateCheckState::Available { version, url } => {
+                    ui.add_space(6.0);
+                    let url = url.clone();
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            egui::RichText::new(format!("Update available: {version}"))
+                                .small()
+                                .strong()
+                                .color(ACCENT),
+                        );
+                        if ui.button("Open release page").clicked() {
+                            ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                        }
+                    });
+                }
+                UpdateCheckState::Message(msg) => {
+                    ui.add_space(6.0);
+                    ui.label(egui::RichText::new(msg).small().weak());
+                }
+            }
         });
 
         if changed {

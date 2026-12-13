@@ -1,3 +1,4 @@
+mod updater;
 mod views;
 
 use crate::config::{load_or_default, resolve_data_dir, save_config, AppConfig};
@@ -83,6 +84,7 @@ pub enum UiEvent {
         is_sender: bool,
     },
     Error(String),
+    UpdateChecked(updater::UpdateCheckState),
 }
 
 pub struct DropLinkApp {
@@ -104,6 +106,7 @@ pub struct DropLinkApp {
     status_toast: Option<(String, Instant)>,
     stun_servers_text: String,
     pub(super) logo_tex: egui::TextureHandle,
+    pub(super) update_state: updater::UpdateCheckState,
 }
 
 impl DropLinkApp {
@@ -148,11 +151,26 @@ impl DropLinkApp {
             status_toast: None,
             stun_servers_text,
             logo_tex,
+            update_state: updater::UpdateCheckState::Idle,
         }
     }
 
     fn toast(&mut self, msg: impl Into<String>) {
         self.status_toast = Some((msg.into(), Instant::now()));
+    }
+
+    pub(super) fn start_update_check(&mut self, ctx: &egui::Context) {
+        if matches!(self.update_state, updater::UpdateCheckState::Checking) {
+            return;
+        }
+        self.update_state = updater::UpdateCheckState::Checking;
+        let tx = self.tx.clone();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let state = updater::check_github_latest_release(env!("CARGO_PKG_VERSION"));
+            let _ = tx.send(UiEvent::UpdateChecked(state));
+            ctx.request_repaint();
+        });
     }
 
     fn save_cfg(&mut self) {
@@ -495,6 +513,9 @@ impl DropLinkApp {
                         stop.store(true, Ordering::Relaxed);
                     }
                     self.phase = TransferPhase::Failed(msg);
+                }
+                UiEvent::UpdateChecked(state) => {
+                    self.update_state = state;
                 }
             }
         }
