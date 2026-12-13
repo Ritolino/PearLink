@@ -1,4 +1,8 @@
 use crate::config::{MAX_CHUNK_SIZE, MIN_CHUNK_SIZE};
+use crate::storage::manifest::{
+    compute_quick_sig, find_resumable_dest, manifest_path, save_manifest, TransferManifest,
+    MANIFEST_VERSION,
+};
 use crate::storage::{available_disk_bytes, part_path, sanitize_filename, unique_dest_path};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -7,14 +11,15 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use thiserror::Error;
-use tokio::fs::File;
-use tokio::io::{AsyncReadExt, AsyncWriteExt, BufWriter};
+use tokio::fs::{File, OpenOptions};
+use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt, BufWriter};
 
 pub const PROTOCOL_VERSION: u8 = 1;
 pub const FRAME_CONTROL: u8 = 0x01;
 pub const FRAME_CHUNK: u8 = 0x02;
-pub const CHUNK_HEADER_LEN: usize = 16 + 8 + 8 + 4; // transfer_id(16) + index(8) + offset(8) + len(4)
+pub const CHUNK_HEADER_LEN: usize = 16 + 8 + 8 + 4;
 pub const MAX_FRAME_LEN: usize = CHUNK_HEADER_LEN + MAX_CHUNK_SIZE;
+const MANIFEST_SYNC_INTERVAL_CHUNKS: u64 = 32;
 
 #[derive(Debug, Error)]
 pub enum TransferError {
@@ -44,9 +49,18 @@ pub enum ControlMsg {
         size: u64,
         chunk_size: usize,
         #[serde(default)]
+        quick_sig: String,
+        #[serde(default)]
         nickname: String,
     },
     Accept,
+    AcceptResume {
+        resume_offset: u64,
+        prefix_sha256: String,
+    },
+    ResumeConfirmed {
+        ok: bool,
+    },
     Reject,
     Done {
         sha256: String,
@@ -72,6 +86,8 @@ pub trait TransportLink: Send {
 pub struct TransferSummary {
     pub transfer_id: [u8; 16],
     pub bytes_transferred: u64,
+    pub bytes_sent_this_session: u64,
+    pub resumed_from: u64,
     pub duration_secs: f64,
     pub avg_mb_per_sec: f64,
     pub sha256_hex: String,
@@ -85,6 +101,7 @@ pub struct IncomingOffer {
     pub size: u64,
     pub chunk_size: usize,
     pub peer_nickname: String,
+    pub resumable_offset: Option<u64>,
 }
 
 pub fn generate_transfer_id(file_name: &str, size: u64) -> [u8; 16] {
@@ -144,6 +161,22 @@ fn bytes_to_hex(bytes: &[u8]) -> String {
     s
 }
 
+async fn hash_prefix(file: &mut File, len: u64, buf: &mut [u8]) -> Result<Sha256, TransferError> {
+    file.seek(std::io::SeekFrom::Start(0)).await?;
+    let mut hasher = Sha256::new();
+    let mut rem = len;
+    while rem > 0 {
+        let to_read = (rem as usize).min(buf.len());
+        let n = file.read(&mut buf[..to_read]).await?;
+        if n == 0 {
+            return Err(TransferError::InvalidChunkSequence);
+        }
+        hasher.update(&buf[..n]);
+        rem -= n as u64;
+    }
+    Ok(hasher)
+}
+
 async fn send_control<L: TransportLink>(link: &mut L, msg: &ControlMsg) -> Result<(), TransferError> {
     let json = serde_json::to_vec(msg).map_err(|_| TransferError::InvalidProtocol)?;
     link.send_frame(FRAME_CONTROL, &json).await
@@ -184,6 +217,7 @@ where
         .to_string();
     let chunk_size = chunk_size.clamp(MIN_CHUNK_SIZE, MAX_CHUNK_SIZE);
     let transfer_id = generate_transfer_id(&file_name, total_size);
+    let quick_sig = compute_quick_sig(path, &file_name, total_size)?;
 
     send_control(
         link,
@@ -193,23 +227,53 @@ where
             name: file_name,
             size: total_size,
             chunk_size,
+            quick_sig,
             nickname: nickname.to_string(),
         },
     )
     .await?;
 
+    let mut file = File::open(path).await?;
+    let mut read_buf = vec![0u8; chunk_size];
+    let mut hasher = Sha256::new();
+    let mut offset: u64 = 0;
+    let mut chunk_index: u64 = 0;
+    let mut resumed_from: u64 = 0;
+
     match recv_control(link).await? {
         ControlMsg::Accept => {}
+        ControlMsg::AcceptResume {
+            resume_offset,
+            prefix_sha256,
+        } => {
+            let valid_alignment = resume_offset > 0
+                && resume_offset < total_size
+                && resume_offset % (chunk_size as u64) == 0;
+            if valid_alignment {
+                let prefix_hasher = hash_prefix(&mut file, resume_offset, &mut read_buf).await?;
+                let actual_prefix_hex = bytes_to_hex(&prefix_hasher.clone().finalize());
+                if actual_prefix_hex.eq_ignore_ascii_case(&prefix_sha256) {
+                    send_control(link, &ControlMsg::ResumeConfirmed { ok: true }).await?;
+                    hasher = prefix_hasher;
+                    offset = resume_offset;
+                    chunk_index = resume_offset / (chunk_size as u64);
+                    resumed_from = resume_offset;
+                    on_progress(offset, total_size);
+                } else {
+                    send_control(link, &ControlMsg::ResumeConfirmed { ok: false }).await?;
+                    file.seek(std::io::SeekFrom::Start(0)).await?;
+                }
+            } else {
+                send_control(link, &ControlMsg::ResumeConfirmed { ok: false }).await?;
+                file.seek(std::io::SeekFrom::Start(0)).await?;
+            }
+        }
         ControlMsg::Reject => return Err(TransferError::Rejected),
         _ => return Err(TransferError::InvalidProtocol),
     }
 
-    let mut file = File::open(path).await?;
-    let mut read_buf = vec![0u8; chunk_size];
     let mut frame_buf = Vec::with_capacity(CHUNK_HEADER_LEN + chunk_size);
-    let mut hasher = Sha256::new();
-    let mut offset: u64 = 0;
-    let mut chunk_index: u64 = 0;
+    let mut session_sent: u64 = 0;
     let start = Instant::now();
 
     loop {
@@ -221,6 +285,7 @@ where
         encode_chunk_frame(&transfer_id, chunk_index, offset, &read_buf[..n], &mut frame_buf);
         link.send_frame(FRAME_CHUNK, &frame_buf).await?;
         offset += n as u64;
+        session_sent += n as u64;
         chunk_index += 1;
         on_progress(offset, total_size);
     }
@@ -245,11 +310,13 @@ where
     }
 
     let duration_secs = start.elapsed().as_secs_f64().max(0.001);
-    let avg_mb_per_sec = (offset as f64 / (1024.0 * 1024.0)) / duration_secs;
+    let avg_mb_per_sec = (session_sent as f64 / (1024.0 * 1024.0)) / duration_secs;
 
     Ok(TransferSummary {
         transfer_id,
         bytes_transferred: offset,
+        bytes_sent_this_session: session_sent,
+        resumed_from,
         duration_secs,
         avg_mb_per_sec,
         sha256_hex,
@@ -268,38 +335,51 @@ where
     A: FnOnce(&IncomingOffer) -> bool,
     P: FnMut(u64, u64),
 {
-    let (transfer_id, raw_name, total_size, chunk_size, nickname) = match recv_control(link).await? {
-        ControlMsg::OfferMeta {
-            v,
-            transfer_id,
-            name,
-            size,
-            chunk_size,
-            nickname,
-        } if v == PROTOCOL_VERSION => (transfer_id, name, size, chunk_size, nickname),
-        _ => return Err(TransferError::InvalidProtocol),
-    };
+    let (transfer_id, raw_name, total_size, chunk_size, quick_sig, nickname) =
+        match recv_control(link).await? {
+            ControlMsg::OfferMeta {
+                v,
+                transfer_id,
+                name,
+                size,
+                chunk_size,
+                quick_sig,
+                nickname,
+            } if v == PROTOCOL_VERSION => (transfer_id, name, size, chunk_size, quick_sig, nickname),
+            _ => return Err(TransferError::InvalidProtocol),
+        };
 
     if chunk_size == 0 || chunk_size > MAX_CHUNK_SIZE {
         let _ = send_control(link, &ControlMsg::Reject).await;
         return Err(TransferError::InvalidProtocol);
     }
 
+    tokio::fs::create_dir_all(out_dir).await?;
     let sanitized_name = sanitize_filename(&raw_name);
+    let resumable = if !quick_sig.is_empty() {
+        find_resumable_dest(out_dir, &sanitized_name, total_size, chunk_size, &quick_sig)
+    } else {
+        None
+    };
+
     let offer = IncomingOffer {
         transfer_id,
         sanitized_name: sanitized_name.clone(),
         size: total_size,
         chunk_size,
         peer_nickname: nickname,
+        resumable_offset: resumable.as_ref().map(|(_, off)| *off),
     };
 
-    tokio::fs::create_dir_all(out_dir).await?;
+    let required_space = match &resumable {
+        Some((_, off)) => total_size.saturating_sub(*off),
+        None => total_size,
+    };
     if let Some(free) = available_disk_bytes(out_dir) {
-        if free < total_size.saturating_add(1024 * 1024) {
+        if free < required_space.saturating_add(1024 * 1024) {
             let _ = send_control(link, &ControlMsg::Reject).await;
             return Err(TransferError::InsufficientSpace {
-                required: total_size,
+                required: required_space,
                 available: free,
             });
         }
@@ -310,17 +390,81 @@ where
         return Err(TransferError::Rejected);
     }
 
-    let dest = unique_dest_path(out_dir, &sanitized_name);
-    let part = part_path(&dest);
-    let file = File::create(&part).await?;
+    let (dest, part, mpath, mut hasher, mut expected_index, mut expected_offset, resumed_from) =
+        if let Some((res_dest, res_off)) = resumable {
+            let res_part = part_path(&res_dest);
+            let res_mpath = manifest_path(&res_dest);
+            let mut f = OpenOptions::new().read(true).write(true).open(&res_part).await?;
+            f.set_len(res_off).await?;
+            let mut buf = vec![0u8; chunk_size];
+            let prefix_hasher = hash_prefix(&mut f, res_off, &mut buf).await?;
+            let prefix_hex = bytes_to_hex(&prefix_hasher.clone().finalize());
+
+            send_control(
+                link,
+                &ControlMsg::AcceptResume {
+                    resume_offset: res_off,
+                    prefix_sha256: prefix_hex,
+                },
+            )
+            .await?;
+
+            match recv_control(link).await? {
+                ControlMsg::ResumeConfirmed { ok: true } => {
+                    on_progress(res_off, total_size);
+                    (
+                        res_dest,
+                        res_part,
+                        res_mpath,
+                        prefix_hasher,
+                        res_off / (chunk_size as u64),
+                        res_off,
+                        res_off,
+                    )
+                }
+                ControlMsg::ResumeConfirmed { ok: false } => {
+                    drop(f);
+                    let fresh_part = part_path(&res_dest);
+                    let _ = File::create(&fresh_part).await?;
+                    (
+                        res_dest.clone(),
+                        fresh_part,
+                        manifest_path(&res_dest),
+                        Sha256::new(),
+                        0,
+                        0,
+                        0,
+                    )
+                }
+                _ => return Err(TransferError::InvalidProtocol),
+            }
+        } else {
+            let d = unique_dest_path(out_dir, &sanitized_name);
+            let p = part_path(&d);
+            let m = manifest_path(&d);
+            let _ = File::create(&p).await?;
+            send_control(link, &ControlMsg::Accept).await?;
+            (d, p, m, Sha256::new(), 0, 0, 0)
+        };
+
+    let mut file = OpenOptions::new().write(true).open(&part).await?;
+    file.seek(std::io::SeekFrom::Start(expected_offset)).await?;
     let mut writer = BufWriter::with_capacity(256 * 1024, file);
 
-    send_control(link, &ControlMsg::Accept).await?;
+    let mut manifest = TransferManifest {
+        version: MANIFEST_VERSION,
+        sanitized_name,
+        total_size,
+        chunk_size,
+        quick_sig,
+        chunks_done: expected_index,
+    };
+    if !manifest.quick_sig.is_empty() {
+        let _ = save_manifest(&mpath, &manifest);
+    }
 
     let start = Instant::now();
-    let mut hasher = Sha256::new();
-    let mut expected_index: u64 = 0;
-    let mut expected_offset: u64 = 0;
+    let mut session_received: u64 = 0;
     let expected_sha: String;
 
     loop {
@@ -340,7 +484,16 @@ where
                 hasher.update(payload);
                 expected_index += 1;
                 expected_offset += payload.len() as u64;
+                session_received += payload.len() as u64;
                 on_progress(expected_offset, total_size);
+
+                if !manifest.quick_sig.is_empty()
+                    && expected_index % MANIFEST_SYNC_INTERVAL_CHUNKS == 0
+                {
+                    writer.flush().await?;
+                    manifest.chunks_done = expected_index;
+                    let _ = save_manifest(&mpath, &manifest);
+                }
             }
             Some((FRAME_CONTROL, ctrl)) => {
                 match serde_json::from_slice::<ControlMsg>(&ctrl)
@@ -355,9 +508,14 @@ where
             }
             Some(_) => return Err(TransferError::InvalidProtocol),
             None => {
+                let _ = writer.flush().await;
+                if !manifest.quick_sig.is_empty() {
+                    manifest.chunks_done = expected_index;
+                    let _ = save_manifest(&mpath, &manifest);
+                }
                 return Err(TransferError::Transport(
                     "Connessione interrotta prima della fine del file".to_string(),
-                ))
+                ));
             }
         }
     }
@@ -374,13 +532,16 @@ where
     }
 
     tokio::fs::rename(&part, &dest).await?;
+    let _ = tokio::fs::remove_file(&mpath).await;
 
     let duration_secs = start.elapsed().as_secs_f64().max(0.001);
-    let avg_mb_per_sec = (expected_offset as f64 / (1024.0 * 1024.0)) / duration_secs;
+    let avg_mb_per_sec = (session_received as f64 / (1024.0 * 1024.0)) / duration_secs;
 
     Ok(TransferSummary {
         transfer_id,
         bytes_transferred: expected_offset,
+        bytes_sent_this_session: session_received,
+        resumed_from,
         duration_secs,
         avg_mb_per_sec,
         sha256_hex: actual_sha,
@@ -393,7 +554,21 @@ mod tests {
     use super::*;
     use tokio::io::{duplex, DuplexStream};
 
-    struct MemoryLink(DuplexStream);
+    struct MemoryLink {
+        stream: DuplexStream,
+        drop_after_chunks: Option<usize>,
+        chunks_seen: usize,
+    }
+
+    impl MemoryLink {
+        fn new(stream: DuplexStream) -> Self {
+            Self {
+                stream,
+                drop_after_chunks: None,
+                chunks_seen: 0,
+            }
+        }
+    }
 
     impl TransportLink for MemoryLink {
         fn send_frame<'a>(
@@ -402,12 +577,21 @@ mod tests {
             payload: &'a [u8],
         ) -> Pin<Box<dyn Future<Output = Result<(), TransferError>> + Send + 'a>> {
             Box::pin(async move {
+                if kind == FRAME_CHUNK {
+                    if let Some(limit) = self.drop_after_chunks {
+                        if self.chunks_seen >= limit {
+                            let _ = self.stream.shutdown().await;
+                            return Err(TransferError::Transport("simulated drop".to_string()));
+                        }
+                        self.chunks_seen += 1;
+                    }
+                }
                 let mut hdr = [0u8; 5];
                 hdr[0] = kind;
                 hdr[1..5].copy_from_slice(&(payload.len() as u32).to_be_bytes());
-                self.0.write_all(&hdr).await?;
-                self.0.write_all(payload).await?;
-                self.0.flush().await?;
+                self.stream.write_all(&hdr).await?;
+                self.stream.write_all(payload).await?;
+                self.stream.flush().await?;
                 Ok(())
             })
         }
@@ -417,14 +601,14 @@ mod tests {
         ) -> Pin<Box<dyn Future<Output = Result<Option<(u8, Vec<u8>)>, TransferError>> + Send + 'a>> {
             Box::pin(async move {
                 let mut hdr = [0u8; 5];
-                match self.0.read_exact(&mut hdr).await {
+                match self.stream.read_exact(&mut hdr).await {
                     Ok(_) => {}
                     Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(None),
                     Err(e) => return Err(e.into()),
                 }
                 let len = u32::from_be_bytes([hdr[1], hdr[2], hdr[3], hdr[4]]) as usize;
                 let mut buf = vec![0u8; len];
-                self.0.read_exact(&mut buf).await?;
+                self.stream.read_exact(&mut buf).await?;
                 Ok(Some((hdr[0], buf)))
             })
         }
@@ -442,8 +626,8 @@ mod tests {
         std::fs::write(&src, &data).unwrap();
 
         let (a, b) = duplex(128 * 1024);
-        let mut link_a = MemoryLink(a);
-        let mut link_b = MemoryLink(b);
+        let mut link_a = MemoryLink::new(a);
+        let mut link_b = MemoryLink::new(b);
 
         let send_fut = send_file(&mut link_a, &src, 64 * 1024, "Gab", |_, _| {});
         let recv_fut = receive_file(&mut link_b, &out_dir, |_| true, |_, _| {});
@@ -456,6 +640,7 @@ mod tests {
         let saved = r.saved_path.unwrap();
         assert_eq!(std::fs::read(&saved).unwrap(), data);
         assert!(!part_path(&saved).exists());
+        assert!(!manifest_path(&saved).exists());
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -468,8 +653,8 @@ mod tests {
 
         let out_dir = dir.join("out");
         let (a, b) = duplex(64 * 1024);
-        let mut link_a = MemoryLink(a);
-        let mut link_b = MemoryLink(b);
+        let mut link_a = MemoryLink::new(a);
+        let mut link_b = MemoryLink::new(b);
 
         let tid = [7u8; 16];
         let sender = async move {
@@ -481,6 +666,7 @@ mod tests {
                     name: "../../evil.bin".to_string(),
                     size: 16,
                     chunk_size: 16 * 1024,
+                    quick_sig: String::new(),
                     nickname: String::new(),
                 },
             )
@@ -507,6 +693,99 @@ mod tests {
         assert!(matches!(res, Err(TransferError::IntegrityMismatch(_))));
         assert!(!out_dir.join("evil.bin").exists());
         assert!(out_dir.join("evil.bin.part").exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn resume_after_interruption_and_restart() {
+        let dir = std::env::temp_dir().join(format!("droplink_tr_res_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let src = dir.join("movie.bin");
+        let out_dir = dir.join("out");
+        let data: Vec<u8> = (0..180_000u32).map(|i| ((i * 7) % 251) as u8).collect();
+        std::fs::write(&src, &data).unwrap();
+
+        // Run 1: drop after 3 chunks of 16 KiB (48 KiB).
+        let (a1, b1) = duplex(64 * 1024);
+        let mut link_a1 = MemoryLink::new(a1);
+        link_a1.drop_after_chunks = Some(3);
+        let mut link_b1 = MemoryLink::new(b1);
+
+        let (r1_s, r1_r) = tokio::join!(
+            send_file(&mut link_a1, &src, 16 * 1024, "Gab", |_, _| {}),
+            receive_file(&mut link_b1, &out_dir, |_| true, |_, _| {})
+        );
+        assert!(r1_s.is_err());
+        assert!(r1_r.is_err());
+        assert!(out_dir.join("movie.bin.part").exists());
+        assert!(out_dir.join("movie.bin.part.manifest").exists());
+
+        // Run 2: reconnect and resume only missing chunks.
+        let (a2, b2) = duplex(128 * 1024);
+        let mut link_a2 = MemoryLink::new(a2);
+        let mut link_b2 = MemoryLink::new(b2);
+        let (r2_s, r2_r) = tokio::join!(
+            send_file(&mut link_a2, &src, 16 * 1024, "Gab", |_, _| {}),
+            receive_file(&mut link_b2, &out_dir, |o| o.resumable_offset == Some(48 * 1024), |_, _| {})
+        );
+
+        let s2 = r2_s.unwrap();
+        let r2 = r2_r.unwrap();
+        assert_eq!(s2.resumed_from, 48 * 1024);
+        assert_eq!(r2.resumed_from, 48 * 1024);
+        assert_eq!(s2.bytes_sent_this_session, (data.len() as u64) - 48 * 1024);
+        assert_eq!(s2.sha256_hex, r2.sha256_hex);
+
+        let saved = r2.saved_path.unwrap();
+        assert_eq!(std::fs::read(&saved).unwrap(), data);
+        assert!(!part_path(&saved).exists());
+        assert!(!manifest_path(&saved).exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn resume_rejects_corrupted_part_prefix_and_restarts_cleanly() {
+        let dir = std::env::temp_dir().join(format!("droplink_tr_resbad_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let src = dir.join("doc.bin");
+        let out_dir = dir.join("out");
+        let data: Vec<u8> = (0..100_000u32).map(|i| (i % 199) as u8).collect();
+        std::fs::write(&src, &data).unwrap();
+
+        let (a1, b1) = duplex(64 * 1024);
+        let mut link_a1 = MemoryLink::new(a1);
+        link_a1.drop_after_chunks = Some(2);
+        let mut link_b1 = MemoryLink::new(b1);
+        let _ = tokio::join!(
+            send_file(&mut link_a1, &src, 16 * 1024, "Gab", |_, _| {}),
+            receive_file(&mut link_b1, &out_dir, |_| true, |_, _| {})
+        );
+
+        // Corrupt 1 byte in `.part` on disk.
+        let part_file = out_dir.join("doc.bin.part");
+        let mut bytes = std::fs::read(&part_file).unwrap();
+        bytes[10] ^= 0xFF;
+        std::fs::write(&part_file, bytes).unwrap();
+
+        let (a2, b2) = duplex(128 * 1024);
+        let mut link_a2 = MemoryLink::new(a2);
+        let mut link_b2 = MemoryLink::new(b2);
+        let (r2_s, r2_r) = tokio::join!(
+            send_file(&mut link_a2, &src, 16 * 1024, "Gab", |_, _| {}),
+            receive_file(&mut link_b2, &out_dir, |_| true, |_, _| {})
+        );
+        let s2 = r2_s.unwrap();
+        let r2 = r2_r.unwrap();
+        // Rejected corrupted prefix and transferred full file from 0 cleanly.
+        assert_eq!(s2.resumed_from, 0);
+        assert_eq!(r2.resumed_from, 0);
+        assert_eq!(std::fs::read(r2.saved_path.unwrap()).unwrap(), data);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

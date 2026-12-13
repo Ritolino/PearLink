@@ -14,3 +14,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Phase 0 M2 `str0m` (`0.26.0`, `rust-crypto`) engine in `spike/` with native STUN binding, NAT keepalive, and non-IP UDP tx/rx diagnostics.
 - Phase 0 Plan B `quinn` (`0.11.12`, QUIC + TLS 1.3 cert pinning) over native UDP hole-punching in `spike/src/engine_quinn.rs`.
 - Phase 1 core engine in `src/` (`config`, `diagnostics`, `signaling`, `storage`, `transfer` binary protocol `DLT1`, `network` QUIC/`quinn`), CRT static build, and 10 unit/integration tests.
+- Phase 2 transfer resume support in `src/storage/manifest.rs` and `src/transfer/mod.rs` (`.part.manifest`, `quick_sig`, prefix SHA-256 verification, and 2 automated resume tests).

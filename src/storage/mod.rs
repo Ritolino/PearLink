@@ -1,3 +1,5 @@
+pub mod manifest;
+
 use std::path::{Path, PathBuf};
 
 const RESERVED_WINDOWS_NAMES: &[&str] = &[
