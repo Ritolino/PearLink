@@ -1,0 +1,599 @@
+use crate::signaling::{
+    compute_sas, decode_code, encode_code, now_unix_secs, CodeKind, SignalingCode, SignalingError,
+};
+use crate::transfer::{TransferError, TransportLink, MAX_FRAME_LEN};
+use quinn::crypto::rustls::QuicClientConfig;
+use quinn::{
+    ClientConfig, Endpoint, EndpointConfig, RecvStream, SendStream, ServerConfig, TokioRuntime,
+    TransportConfig, VarInt,
+};
+use rustls::pki_types::{CertificateDer, PrivatePkcs8KeyDer, ServerName, UnixTime};
+use sha2::{Digest, Sha256};
+use std::future::Future;
+use std::net::{IpAddr, SocketAddr, ToSocketAddrs, UdpSocket as StdUdpSocket};
+use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use thiserror::Error;
+
+const PUNCH_PING: &[u8] = b"DROPLINK_QPUNCH";
+const PUNCH_PONG: &[u8] = b"DROPLINK_QPONG";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConnectionKind {
+    LocalNetwork,
+    DirectInternet,
+}
+
+impl ConnectionKind {
+    pub fn label_it(self) -> &'static str {
+        match self {
+            Self::LocalNetwork => "LAN (stessa rete)",
+            Self::DirectInternet => "Internet diretta",
+        }
+    }
+}
+
+#[derive(Debug, Error)]
+pub enum NetworkError {
+    #[error("Errore di rete: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("Codice non valido: {0}")]
+    Signaling(#[from] SignalingError),
+    #[error("Impossibile stabilire una connessione diretta con questa rete. Prova un'altra rete o verifica le impostazioni del firewall.")]
+    DirectConnectFailed,
+    #[error("Handshake cifrato QUIC fallito.")]
+    HandshakeFailed,
+    #[error("Errore interno TLS.")]
+    TlsSetup,
+}
+
+pub fn init_crypto() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+}
+
+pub struct QuinnLink {
+    endpoint: Endpoint,
+    send: SendStream,
+    recv: RecvStream,
+    pub sas_code: String,
+    pub peer_nickname: String,
+    pub connection_kind: ConnectionKind,
+}
+
+impl QuinnLink {
+    pub async fn close(mut self) {
+        let _ = self.send.finish();
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        self.endpoint.close(0u32.into(), b"done");
+        self.endpoint.wait_idle().await;
+    }
+}
+
+impl TransportLink for QuinnLink {
+    fn send_frame<'a>(
+        &'a mut self,
+        kind: u8,
+        payload: &'a [u8],
+    ) -> Pin<Box<dyn Future<Output = Result<(), TransferError>> + Send + 'a>> {
+        Box::pin(async move {
+            let mut hdr = [0u8; 5];
+            hdr[0] = kind;
+            hdr[1..5].copy_from_slice(&(payload.len() as u32).to_be_bytes());
+            self.send
+                .write_all(&hdr)
+                .await
+                .map_err(|e| TransferError::Transport(e.to_string()))?;
+            self.send
+                .write_all(payload)
+                .await
+                .map_err(|e| TransferError::Transport(e.to_string()))?;
+            Ok(())
+        })
+    }
+
+    fn recv_frame<'a>(
+        &'a mut self,
+    ) -> Pin<Box<dyn Future<Output = Result<Option<(u8, Vec<u8>)>, TransferError>> + Send + 'a>> {
+        Box::pin(async move {
+            let mut hdr = [0u8; 5];
+            match self.recv.read_exact(&mut hdr).await {
+                Ok(()) => {}
+                Err(quinn::ReadExactError::FinishedEarly(0)) => return Ok(None),
+                Err(e) => return Err(TransferError::Transport(e.to_string())),
+            }
+            let len = u32::from_be_bytes([hdr[1], hdr[2], hdr[3], hdr[4]]) as usize;
+            if len > MAX_FRAME_LEN {
+                return Err(TransferError::InvalidProtocol);
+            }
+            let mut buf = vec![0u8; len];
+            self.recv
+                .read_exact(&mut buf)
+                .await
+                .map_err(|e| TransferError::Transport(e.to_string()))?;
+            Ok(Some((hdr[0], buf)))
+        })
+    }
+}
+
+pub struct OfferSession {
+    socket: StdUdpSocket,
+    stun_addrs: Vec<SocketAddr>,
+    local_fp: String,
+    pub offer_code: String,
+}
+
+pub struct AnswerSession {
+    socket: StdUdpSocket,
+    stun_addrs: Vec<SocketAddr>,
+    local_fp: String,
+    remote_code: SignalingCode,
+    server_config: ServerConfig,
+    pub answer_code: String,
+}
+
+pub async fn create_offer(
+    stun_enabled: bool,
+    stun_servers: &[String],
+    nickname: &str,
+) -> Result<OfferSession, NetworkError> {
+    let (socket, stun_addrs, priv_ep, pub_ep) = bind_and_stun(stun_enabled, stun_servers)?;
+    let (_cert, _key, fp) = generate_ephemeral_cert()?;
+    let code = SignalingCode {
+        v: 1,
+        kind: CodeKind::Offer,
+        created: now_unix_secs(),
+        pub_ep,
+        priv_ep,
+        fp: fp.clone(),
+        nick: nickname.to_string(),
+    };
+    let offer_code = encode_code(&code)?;
+    Ok(OfferSession {
+        socket,
+        stun_addrs,
+        local_fp: fp,
+        offer_code,
+    })
+}
+
+impl OfferSession {
+    pub fn start_nat_keepalive(&self) -> Arc<AtomicBool> {
+        let stop = Arc::new(AtomicBool::new(false));
+        if let (Some(addr), Ok(sock)) = (self.stun_addrs.first().copied(), self.socket.try_clone()) {
+            let flag = stop.clone();
+            std::thread::spawn(move || {
+                while !flag.load(Ordering::Relaxed) {
+                    std::thread::sleep(Duration::from_secs(8));
+                    if flag.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    let req = build_stun_binding_request(*b"DropKeepQuic");
+                    let _ = sock.send_to(&req, addr);
+                }
+            });
+        }
+        stop
+    }
+
+    pub async fn connect_with_answer(self, raw_answer: &str) -> Result<QuinnLink, NetworkError> {
+        let remote = decode_code(raw_answer, CodeKind::Answer)?;
+        let (peer_addr, socket) =
+            hole_punch_udp(self.socket, self.stun_addrs, remote.pub_ep, remote.priv_ep, false)
+                .await?;
+
+        tokio::time::sleep(Duration::from_millis(250)).await;
+
+        let client_cfg = build_pinned_client_config(&remote.fp)?;
+        socket.set_nonblocking(true)?;
+        let mut endpoint = Endpoint::new(
+            EndpointConfig::default(),
+            None,
+            socket,
+            Arc::new(TokioRuntime),
+        )?;
+        endpoint.set_default_client_config(client_cfg);
+
+        let conn = tokio::time::timeout(
+            Duration::from_secs(15),
+            endpoint
+                .connect(peer_addr, "droplink.local")
+                .map_err(|_| NetworkError::HandshakeFailed)?,
+        )
+        .await
+        .map_err(|_| NetworkError::HandshakeFailed)?
+        .map_err(|_| NetworkError::HandshakeFailed)?;
+
+        let (send, recv) = conn
+            .open_bi()
+            .await
+            .map_err(|_| NetworkError::HandshakeFailed)?;
+
+        Ok(QuinnLink {
+            endpoint,
+            send,
+            recv,
+            sas_code: compute_sas(&self.local_fp, &remote.fp),
+            peer_nickname: remote.nick,
+            connection_kind: classify_addr(peer_addr),
+        })
+    }
+}
+
+pub async fn create_answer(
+    raw_offer: &str,
+    stun_enabled: bool,
+    stun_servers: &[String],
+    nickname: &str,
+) -> Result<AnswerSession, NetworkError> {
+    let remote = decode_code(raw_offer, CodeKind::Offer)?;
+    let (socket, stun_addrs, priv_ep, pub_ep) = bind_and_stun(stun_enabled, stun_servers)?;
+    let (cert_der, key_der, fp) = generate_ephemeral_cert()?;
+
+    let mut server_config = ServerConfig::with_single_cert(vec![cert_der], key_der.into())
+        .map_err(|_| NetworkError::TlsSetup)?;
+    server_config.transport_config(Arc::new(tuned_transport_config()));
+
+    let code = SignalingCode {
+        v: 1,
+        kind: CodeKind::Answer,
+        created: now_unix_secs(),
+        pub_ep,
+        priv_ep,
+        fp: fp.clone(),
+        nick: nickname.to_string(),
+    };
+    let answer_code = encode_code(&code)?;
+
+    Ok(AnswerSession {
+        socket,
+        stun_addrs,
+        local_fp: fp,
+        remote_code: remote,
+        server_config,
+        answer_code,
+    })
+}
+
+impl AnswerSession {
+    pub async fn wait_connected(self) -> Result<QuinnLink, NetworkError> {
+        let (peer_addr, socket) = hole_punch_udp(
+            self.socket,
+            self.stun_addrs,
+            self.remote_code.pub_ep,
+            self.remote_code.priv_ep,
+            true,
+        )
+        .await?;
+
+        socket.set_nonblocking(true)?;
+        let endpoint = Endpoint::new(
+            EndpointConfig::default(),
+            Some(self.server_config),
+            socket,
+            Arc::new(TokioRuntime),
+        )?;
+
+        let incoming = tokio::time::timeout(Duration::from_secs(15), endpoint.accept())
+            .await
+            .map_err(|_| NetworkError::HandshakeFailed)?
+            .ok_or(NetworkError::HandshakeFailed)?;
+
+        let conn = incoming.await.map_err(|_| NetworkError::HandshakeFailed)?;
+        let (send, recv) = conn
+            .accept_bi()
+            .await
+            .map_err(|_| NetworkError::HandshakeFailed)?;
+
+        Ok(QuinnLink {
+            endpoint,
+            send,
+            recv,
+            sas_code: compute_sas(&self.local_fp, &self.remote_code.fp),
+            peer_nickname: self.remote_code.nick,
+            connection_kind: classify_addr(peer_addr),
+        })
+    }
+}
+
+fn tuned_transport_config() -> TransportConfig {
+    let mut tc = TransportConfig::default();
+    tc.max_concurrent_uni_streams(0_u8.into());
+    tc.keep_alive_interval(Some(Duration::from_secs(5)));
+    // Wider flow-control windows so high-bandwidth home fiber isn't capped by 1-2 MiB defaults.
+    tc.receive_window(VarInt::from_u32(16 * 1024 * 1024));
+    tc.stream_receive_window(VarInt::from_u32(8 * 1024 * 1024));
+    tc.send_window(16 * 1024 * 1024);
+    tc
+}
+
+fn bind_and_stun(
+    stun_enabled: bool,
+    stun_servers: &[String],
+) -> Result<(StdUdpSocket, Vec<SocketAddr>, SocketAddr, Option<SocketAddr>), NetworkError> {
+    let local_ip = find_outbound_local_ip().unwrap_or(IpAddr::V4([127, 0, 0, 1].into()));
+    let socket = StdUdpSocket::bind(SocketAddr::new(local_ip, 0))?;
+    let priv_ep = socket.local_addr()?;
+    let (stun_addrs, pub_ep) = if stun_enabled {
+        gather_srflx(&socket, stun_servers)
+    } else {
+        (Vec::new(), None)
+    };
+    Ok((socket, stun_addrs, priv_ep, pub_ep))
+}
+
+fn find_outbound_local_ip() -> std::io::Result<IpAddr> {
+    let probe = StdUdpSocket::bind("0.0.0.0:0")?;
+    probe.connect("1.1.1.1:80")?;
+    Ok(probe.local_addr()?.ip())
+}
+
+fn build_stun_binding_request(tx_id: [u8; 12]) -> [u8; 20] {
+    let mut pkt = [0u8; 20];
+    pkt[0..2].copy_from_slice(&0x0001u16.to_be_bytes());
+    pkt[4..8].copy_from_slice(&0x2112_A442u32.to_be_bytes());
+    pkt[8..20].copy_from_slice(&tx_id);
+    pkt
+}
+
+fn parse_stun_binding_response(buf: &[u8], expected_tx: &[u8; 12]) -> Option<SocketAddr> {
+    if buf.len() < 20 || u16::from_be_bytes([buf[0], buf[1]]) != 0x0101 {
+        return None;
+    }
+    let msg_len = u16::from_be_bytes([buf[2], buf[3]]) as usize;
+    let magic = &buf[4..8];
+    if magic != 0x2112_A442u32.to_be_bytes() || &buf[8..20] != expected_tx {
+        return None;
+    }
+    let end = (20 + msg_len).min(buf.len());
+    let mut pos = 20usize;
+    let mut fallback: Option<SocketAddr> = None;
+
+    while pos + 4 <= end {
+        let attr_type = u16::from_be_bytes([buf[pos], buf[pos + 1]]);
+        let attr_len = u16::from_be_bytes([buf[pos + 2], buf[pos + 3]]) as usize;
+        pos += 4;
+        if pos + attr_len > end {
+            break;
+        }
+        let val = &buf[pos..pos + attr_len];
+        if attr_type == 0x0020 && val.len() >= 8 && val[1] == 0x01 {
+            let port = u16::from_be_bytes([val[2], val[3]]) ^ 0x2112;
+            let ip = [
+                val[4] ^ magic[0],
+                val[5] ^ magic[1],
+                val[6] ^ magic[2],
+                val[7] ^ magic[3],
+            ];
+            return Some(SocketAddr::new(IpAddr::V4(ip.into()), port));
+        } else if attr_type == 0x0001 && val.len() >= 8 && val[1] == 0x01 {
+            let port = u16::from_be_bytes([val[2], val[3]]);
+            fallback = Some(SocketAddr::new(
+                IpAddr::V4([val[4], val[5], val[6], val[7]].into()),
+                port,
+            ));
+        }
+        pos += (attr_len + 3) & !3;
+    }
+    fallback
+}
+
+fn gather_srflx(socket: &StdUdpSocket, servers: &[String]) -> (Vec<SocketAddr>, Option<SocketAddr>) {
+    let mut stun_addrs = Vec::new();
+    for s in servers {
+        if let Ok(iter) = s.to_socket_addrs() {
+            for addr in iter {
+                if addr.is_ipv4() {
+                    stun_addrs.push(addr);
+                    break;
+                }
+            }
+        }
+    }
+    if stun_addrs.is_empty() {
+        return (stun_addrs, None);
+    }
+
+    let _ = socket.set_read_timeout(Some(Duration::from_millis(900)));
+    let tx_id: [u8; 12] = *b"DropLinkSTUN";
+    let req = build_stun_binding_request(tx_id);
+    for addr in &stun_addrs {
+        let _ = socket.send_to(&req, addr);
+    }
+
+    let deadline = Instant::now() + Duration::from_millis(1800);
+    let mut buf = [0u8; 512];
+    while Instant::now() < deadline {
+        match socket.recv_from(&mut buf) {
+            Ok((n, _)) => {
+                if let Some(mapped) = parse_stun_binding_response(&buf[..n], &tx_id) {
+                    let _ = socket.set_read_timeout(None);
+                    return (stun_addrs, Some(mapped));
+                }
+            }
+            Err(_) => break,
+        }
+    }
+    let _ = socket.set_read_timeout(None);
+    (stun_addrs, None)
+}
+
+async fn hole_punch_udp(
+    socket: StdUdpSocket,
+    stun_addrs: Vec<SocketAddr>,
+    remote_pub: Option<SocketAddr>,
+    remote_priv: SocketAddr,
+    passive_first: bool,
+) -> Result<(SocketAddr, StdUdpSocket), NetworkError> {
+    tokio::task::spawn_blocking(move || {
+        let _ = socket.set_read_timeout(Some(Duration::from_millis(100)));
+        let start = Instant::now();
+        let mut active = !passive_first;
+        let mut last_ping = Instant::now() - Duration::from_secs(1);
+        let mut last_keepalive = Instant::now();
+        let mut confirmed: Option<SocketAddr> = None;
+        let mut rx_pong = 0u64;
+        let mut both_ok_since: Option<Instant> = None;
+        let mut buf = [0u8; 512];
+        let total_timeout = Duration::from_secs(45);
+
+        loop {
+            let elapsed = start.elapsed();
+            if !active && elapsed >= Duration::from_secs(15) {
+                active = true;
+            }
+            if let Some(ok_t) = both_ok_since {
+                if ok_t.elapsed() >= Duration::from_millis(350) {
+                    return Ok((confirmed.unwrap(), socket));
+                }
+            }
+            if elapsed >= total_timeout {
+                return Err(NetworkError::DirectConnectFailed);
+            }
+
+            if active && last_ping.elapsed() >= Duration::from_millis(200) {
+                let _ = socket.send_to(PUNCH_PING, remote_priv);
+                if let Some(pub_ep) = remote_pub {
+                    let _ = socket.send_to(PUNCH_PING, pub_ep);
+                }
+                last_ping = Instant::now();
+            } else if !active && last_keepalive.elapsed() >= Duration::from_secs(8) {
+                if let Some(addr) = stun_addrs.first() {
+                    let req = build_stun_binding_request(*b"DropKeepQuic");
+                    let _ = socket.send_to(&req, addr);
+                }
+                last_keepalive = Instant::now();
+            }
+
+            if let Ok((n, src)) = socket.recv_from(&mut buf) {
+                if stun_addrs.contains(&src) {
+                    continue;
+                }
+                let data = &buf[..n];
+                if data == PUNCH_PING {
+                    active = true;
+                    let _ = socket.send_to(PUNCH_PONG, src);
+                    confirmed.get_or_insert(src);
+                } else if data == PUNCH_PONG {
+                    rx_pong += 1;
+                    active = true;
+                    confirmed = Some(src);
+                }
+                if confirmed.is_some() && rx_pong > 0 && both_ok_since.is_none() {
+                    both_ok_since = Some(Instant::now());
+                }
+            }
+        }
+    })
+    .await
+    .map_err(|_| NetworkError::DirectConnectFailed)?
+}
+
+fn classify_addr(addr: SocketAddr) -> ConnectionKind {
+    match addr.ip() {
+        IpAddr::V4(v4) if v4.is_private() || v4.is_loopback() || v4.is_link_local() => {
+            ConnectionKind::LocalNetwork
+        }
+        IpAddr::V6(v6) if v6.is_loopback() || v6.is_unicast_link_local() => {
+            ConnectionKind::LocalNetwork
+        }
+        _ => ConnectionKind::DirectInternet,
+    }
+}
+
+fn sha256_hex(data: &[u8]) -> String {
+    let digest = Sha256::digest(data);
+    let mut s = String::with_capacity(64);
+    for b in digest {
+        use std::fmt::Write;
+        let _ = write!(s, "{b:02x}");
+    }
+    s
+}
+
+fn generate_ephemeral_cert() -> Result<(CertificateDer<'static>, PrivatePkcs8KeyDer<'static>, String), NetworkError> {
+    let cert = rcgen::generate_simple_self_signed(vec!["droplink.local".to_string()])
+        .map_err(|_| NetworkError::TlsSetup)?;
+    let cert_der = CertificateDer::from(cert.cert);
+    let key_der = PrivatePkcs8KeyDer::from(cert.signing_key.serialize_der());
+    let fp = sha256_hex(cert_der.as_ref());
+    Ok((cert_der, key_der, fp))
+}
+
+#[derive(Debug)]
+struct PinnedFingerprintVerifier {
+    expected_fp: String,
+    provider: Arc<rustls::crypto::CryptoProvider>,
+}
+
+impl rustls::client::danger::ServerCertVerifier for PinnedFingerprintVerifier {
+    fn verify_server_cert(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        _intermediates: &[CertificateDer<'_>],
+        _server_name: &ServerName<'_>,
+        _ocsp: &[u8],
+        _now: UnixTime,
+    ) -> std::result::Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+        if sha256_hex(end_entity.as_ref()).eq_ignore_ascii_case(&self.expected_fp) {
+            Ok(rustls::client::danger::ServerCertVerified::assertion())
+        } else {
+            Err(rustls::Error::InvalidCertificate(
+                rustls::CertificateError::ApplicationVerificationFailure,
+            ))
+        }
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &rustls::DigitallySignedStruct,
+    ) -> std::result::Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls12_signature(
+            message,
+            cert,
+            dss,
+            &self.provider.signature_verification_algorithms,
+        )
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &rustls::DigitallySignedStruct,
+    ) -> std::result::Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls13_signature(
+            message,
+            cert,
+            dss,
+            &self.provider.signature_verification_algorithms,
+        )
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+        self.provider
+            .signature_verification_algorithms
+            .supported_schemes()
+    }
+}
+
+fn build_pinned_client_config(expected_fp: &str) -> Result<ClientConfig, NetworkError> {
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let verifier = Arc::new(PinnedFingerprintVerifier {
+        expected_fp: expected_fp.to_string(),
+        provider: provider.clone(),
+    });
+    let rustls_cfg = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(|_| NetworkError::TlsSetup)?
+        .dangerous()
+        .with_custom_certificate_verifier(verifier)
+        .with_no_client_auth();
+    let quic_cfg = QuicClientConfig::try_from(rustls_cfg).map_err(|_| NetworkError::TlsSetup)?;
+    let mut cfg = ClientConfig::new(Arc::new(quic_cfg));
+    cfg.transport_config(Arc::new(tuned_transport_config()));
+    Ok(cfg)
+}
