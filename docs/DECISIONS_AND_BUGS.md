@@ -15,6 +15,7 @@
 - **DEC-011 (2026-12-13) — CRT statica su Windows (`+crt-static`):** Lo spike compila con runtime MSVC statico per evitare che l'amico/utente debba installare il VC++ Redistributable.
 - **DEC-012 (2026-12-13) — Test reali guidati con un amico su reti diverse:** Ogni milestone Fase 0 viene pacchettizzata come `.zip` portable con istruzioni passo-passo per entrambi i peer e raccolta report.
 - **DEC-013 (2026-12-13) — Aggiunto motore `str0m` 0.26.0 (`rust-crypto`) in `spike/` (M2):** Dopo i fallimenti P2P reali con `webrtc-rs` (anche con Kaspersky disabilitato e hotspot 5G), aggiunto `str0m` con singolo `UdpSocket` di uscita, STUN Binding Request nativo, keepalive NAT ogni 10 s durante l'attesa della risposta e contatori non-IP `UDP tx/rx` nei report.
+- **DEC-014 (2026-12-13) — Attivato Piano B `quinn` (QUIC + TLS 1.3 + hole-punching UDP nativo) in `spike/`:** Dopo `rx(ok:0)` sia su `webrtc-rs` che su `str0m` mentre il probe UDP puro passava `7/7` tra le due linee Iliad, implementato `engine_quinn.rs`: STUN + UDP `PUNCH/PONG` su `pub`/`priv`, poi handover dello stesso `StdUdpSocket` a `quinn::Endpoint` con pinning SHA-256 del certificato e SAS `XX-XX-XX`.
 
 ---
 

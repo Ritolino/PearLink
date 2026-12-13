@@ -1,4 +1,5 @@
 mod code;
+mod engine_quinn;
 mod engine_str0m;
 mod engine_wrs;
 mod report;
@@ -13,6 +14,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use crate::code::{decode_code, CodeKind};
+use crate::engine_quinn::{create_quinn_answer, create_quinn_offer, init_quinn_crypto, ENGINE_QUINN};
 use crate::engine_str0m::{create_str0m_answer, create_str0m_offer, init_crypto, ENGINE_STR0M};
 use crate::engine_wrs::{create_answer_session, create_offer_session, LinkDiagnostics, ENGINE_ID};
 use crate::report::{write_report, CandidateCounts, ReportData};
@@ -23,6 +25,7 @@ const SYNTHETIC_DEFAULT_BYTES: u64 = 1024 * 1024 * 1024; // 1 GiB
 #[tokio::main]
 async fn main() {
     init_crypto();
+    init_quinn_crypto();
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.is_empty() {
         let res = run_interactive().await;
@@ -96,7 +99,7 @@ fn read_code_from_clipboard_or_manual(
 async fn run_interactive() -> Result<()> {
     println!("================================================");
     println!(
-        "  DropLink Spike v{} (Motore: {ENGINE_STR0M})",
+        "  DropLink Spike v{} (Motore: {ENGINE_QUINN})",
         env!("CARGO_PKG_VERSION")
     );
     println!("================================================");
@@ -156,10 +159,9 @@ async fn interactive_send(base_dir: &Path) -> Result<()> {
     };
 
     println!("\nPreparo il codice...");
-    let waiter = create_str0m_offer(true).await?;
+    let waiter = create_quinn_offer(true).await?;
     let offer_len = waiter.offer_code.len();
     let gather_secs = waiter.ice_gather_secs;
-    let local_cands = CandidateCounts::from_sdp(&waiter.local_sdp);
     let keepalive_stop = waiter.start_keepalive();
 
     let copied = copy_to_clipboard(&waiter.offer_code);
@@ -183,14 +185,14 @@ async fn interactive_send(base_dir: &Path) -> Result<()> {
     keepalive_stop.store(true, Ordering::Relaxed);
     let answer_len = encode_len_approx(&answer.engine, &answer.sdp);
 
-    if answer.engine != ENGINE_STR0M {
+    if answer.engine != ENGINE_QUINN {
         bail!("Il tuo amico sta usando una versione vecchia ({}). Assicuratevi di usare entrambi lo stesso zip.", answer.engine);
     }
 
     println!("\nConnessione diretta in corso (attesa max 30 secondi)...");
     match waiter.connect_with_answer(&answer.sdp).await {
         Ok(s) => {
-            let session = PeerSession::Str0m(s);
+            let session = PeerSession::Quinn(s);
             let diag = session.diagnostics().await;
             print_connected_banner(&diag);
             let res = run_sender(&session, source).await;
@@ -198,14 +200,14 @@ async fn interactive_send(base_dir: &Path) -> Result<()> {
             session.close().await;
             write_final_report(
                 base_dir,
-                ENGINE_STR0M,
+                ENGINE_QUINN,
                 "invio",
                 Some(&final_diag),
                 Some(gather_secs),
                 Some(offer_len),
                 Some(answer_len),
-                local_cands,
-                CandidateCounts::from_sdp(&answer.sdp),
+                final_diag.local_candidates.clone(),
+                final_diag.remote_candidates.clone(),
                 &test_label,
                 expected_bytes,
                 &res,
@@ -217,14 +219,14 @@ async fn interactive_send(base_dir: &Path) -> Result<()> {
             let r: Result<TransferOutcome> = Err(anyhow::anyhow!(err_msg));
             write_final_report(
                 base_dir,
-                ENGINE_STR0M,
+                ENGINE_QUINN,
                 "invio",
                 None,
                 Some(gather_secs),
                 Some(offer_len),
                 Some(answer_len),
-                local_cands,
-                CandidateCounts::from_sdp(&answer.sdp),
+                CandidateCounts::default(),
+                CandidateCounts::default(),
                 &test_label,
                 expected_bytes,
                 &r,
@@ -241,16 +243,14 @@ async fn interactive_recv(base_dir: &Path) -> Result<()> {
     )?;
     let offer_len = encode_len_approx(&offer.engine, &offer.sdp);
 
-    if offer.engine != ENGINE_STR0M {
+    if offer.engine != ENGINE_QUINN {
         bail!("Il tuo amico sta usando una versione vecchia ({}). Assicuratevi di usare entrambi lo stesso zip.", offer.engine);
     }
 
     println!("\nPreparo il codice di risposta...");
-    let waiter = create_str0m_answer(&offer.sdp, true).await?;
+    let waiter = create_quinn_answer(&offer.sdp, true).await?;
     let answer_len = waiter.answer_code.len();
     let gather_secs = waiter.ice_gather_secs;
-    let local_cands = CandidateCounts::from_sdp(&waiter.local_sdp);
-    let remote_cands = CandidateCounts::from_sdp(&waiter.remote_sdp);
 
     let copied = copy_to_clipboard(&waiter.answer_code);
     println!("\n--- CODICE DI RISPOSTA ---");
@@ -268,7 +268,7 @@ async fn interactive_recv(base_dir: &Path) -> Result<()> {
     let out_dir = base_dir.join("Ricevuti");
     match waiter.wait_connected().await {
         Ok(s) => {
-            let session = PeerSession::Str0m(s);
+            let session = PeerSession::Quinn(s);
             let diag = session.diagnostics().await;
             print_connected_banner(&diag);
             let res = run_receiver(&session, &out_dir, |name, size, _syn| {
@@ -283,14 +283,14 @@ async fn interactive_recv(base_dir: &Path) -> Result<()> {
             session.close().await;
             write_final_report(
                 base_dir,
-                ENGINE_STR0M,
+                ENGINE_QUINN,
                 "ricezione",
                 Some(&final_diag),
                 Some(gather_secs),
                 Some(offer_len),
                 Some(answer_len),
-                local_cands,
-                remote_cands,
+                final_diag.local_candidates.clone(),
+                final_diag.remote_candidates.clone(),
                 "sconosciuto",
                 0,
                 &res,
@@ -302,14 +302,14 @@ async fn interactive_recv(base_dir: &Path) -> Result<()> {
             let r: Result<TransferOutcome> = Err(anyhow::anyhow!(err_msg));
             write_final_report(
                 base_dir,
-                ENGINE_STR0M,
+                ENGINE_QUINN,
                 "ricezione",
                 None,
                 Some(gather_secs),
                 Some(offer_len),
                 Some(answer_len),
-                local_cands,
-                remote_cands,
+                CandidateCounts::default(),
+                CandidateCounts::default(),
                 "sconosciuto",
                 0,
                 &r,
@@ -411,7 +411,7 @@ async fn cli_send(args: &[String]) -> Result<()> {
     let mut offer_out: Option<PathBuf> = None;
     let mut answer_in: Option<PathBuf> = None;
     let mut report_dir: Option<PathBuf> = None;
-    let mut engine = ENGINE_STR0M.to_string();
+    let mut engine = ENGINE_QUINN.to_string();
     let mut use_stun = true;
 
     let mut i = 0;
@@ -464,7 +464,41 @@ async fn cli_send(args: &[String]) -> Result<()> {
         SendSource::File(p) => std::fs::metadata(p).map(|m| m.len()).unwrap_or(0),
     };
 
-    if engine == ENGINE_ID {
+    if engine == ENGINE_QUINN {
+        let waiter = create_quinn_offer(use_stun).await?;
+        let offer_len = waiter.offer_code.len();
+        let gather_secs = waiter.ice_gather_secs;
+        if let Some(p) = offer_out.parent() {
+            tokio::fs::create_dir_all(p).await?;
+        }
+        tokio::fs::write(&offer_out, &waiter.offer_code).await?;
+
+        let raw_answer = wait_file_text(&answer_in, Duration::from_secs(60)).await?;
+        let answer = decode_code(&raw_answer, CodeKind::Answer)?;
+        let answer_len = raw_answer.trim().len();
+
+        let session = PeerSession::Quinn(waiter.connect_with_answer(&answer.sdp).await?);
+        let diag = session.diagnostics().await;
+        print_connected_banner(&diag);
+        let res = run_sender(&session, source).await;
+        let final_diag = session.diagnostics().await;
+        session.close().await;
+        write_final_report(
+            &rdir,
+            ENGINE_QUINN,
+            "invio",
+            Some(&final_diag),
+            Some(gather_secs),
+            Some(offer_len),
+            Some(answer_len),
+            final_diag.local_candidates.clone(),
+            final_diag.remote_candidates.clone(),
+            &test_label,
+            expected_bytes,
+            &res,
+        );
+        res.map(|_| ())
+    } else if engine == ENGINE_ID {
         let waiter = create_offer_session(use_stun).await?;
         let offer_len = waiter.offer_code.len();
         let gather_secs = waiter.ice_gather_secs;
@@ -580,7 +614,47 @@ async fn cli_recv(args: &[String]) -> Result<()> {
     let offer = decode_code(&raw_offer, CodeKind::Offer)?;
     let offer_len = raw_offer.trim().len();
 
-    if offer.engine == ENGINE_ID {
+    if offer.engine == ENGINE_QUINN {
+        let waiter = create_quinn_answer(&offer.sdp, use_stun).await?;
+        let answer_len = waiter.answer_code.len();
+        let gather_secs = waiter.ice_gather_secs;
+        if let Some(p) = answer_out.parent() {
+            tokio::fs::create_dir_all(p).await?;
+        }
+        tokio::fs::write(&answer_out, &waiter.answer_code).await?;
+
+        let session = PeerSession::Quinn(waiter.wait_connected().await?);
+        let diag = session.diagnostics().await;
+        print_connected_banner(&diag);
+        let res = run_receiver(&session, &out_dir, |name, size, _syn| {
+            if auto_yes {
+                return Ok(true);
+            }
+            let ans = read_line_trimmed(&format!(
+                "\nIl tuo amico vuole inviarti {name} ({}). Accetti? (s/n): ",
+                format_size(size)
+            ))?;
+            Ok(ans.eq_ignore_ascii_case("s") || ans.eq_ignore_ascii_case("si"))
+        })
+        .await;
+        let final_diag = session.diagnostics().await;
+        session.close().await;
+        write_final_report(
+            &rdir,
+            ENGINE_QUINN,
+            "ricezione",
+            Some(&final_diag),
+            Some(gather_secs),
+            Some(offer_len),
+            Some(answer_len),
+            final_diag.local_candidates.clone(),
+            final_diag.remote_candidates.clone(),
+            "sconosciuto",
+            0,
+            &res,
+        );
+        res.map(|_| ())
+    } else if offer.engine == ENGINE_ID {
         let waiter = create_answer_session(&offer.sdp, use_stun).await?;
         let answer_len = waiter.answer_code.len();
         let gather_secs = waiter.ice_gather_secs;

@@ -12,3 +12,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `.gitignore` and dual licensing (`LICENSE-MIT`, `LICENSE-APACHE`).
 - Phase 0 `webrtc-rs` (`0.21.3`) P2P transfer spike in `spike/` and packaging helper `scripts/package-spike.ps1`.
 - Phase 0 M2 `str0m` (`0.26.0`, `rust-crypto`) engine in `spike/` with native STUN binding, NAT keepalive, and non-IP UDP tx/rx diagnostics.
+- Phase 0 Plan B `quinn` (`0.11.12`, QUIC + TLS 1.3 cert pinning) over native UDP hole-punching in `spike/src/engine_quinn.rs`.

@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use tokio::fs::File;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
+use crate::engine_quinn::QuinnSession;
 use crate::engine_str0m::Str0mSession;
 use crate::engine_wrs::{LinkDiagnostics, LinkMessage, WrsSession};
 use crate::sanitize::{available_disk_bytes, part_path, sanitize_filename, unique_dest_path};
@@ -14,6 +15,7 @@ use crate::sanitize::{available_disk_bytes, part_path, sanitize_filename, unique
 pub enum PeerSession {
     Wrs(WrsSession),
     Str0m(Str0mSession),
+    Quinn(QuinnSession),
 }
 
 impl PeerSession {
@@ -21,6 +23,7 @@ impl PeerSession {
         match self {
             Self::Wrs(s) => s.send_text(text).await,
             Self::Str0m(s) => s.send_text(text).await,
+            Self::Quinn(s) => s.send_text(text).await,
         }
     }
 
@@ -28,6 +31,7 @@ impl PeerSession {
         match self {
             Self::Wrs(s) => s.send_chunk(data).await,
             Self::Str0m(s) => s.send_chunk(data).await,
+            Self::Quinn(s) => s.send_chunk(data).await,
         }
     }
 
@@ -35,6 +39,7 @@ impl PeerSession {
         match self {
             Self::Wrs(s) => s.recv().await,
             Self::Str0m(s) => s.recv().await,
+            Self::Quinn(s) => s.recv().await,
         }
     }
 
@@ -42,6 +47,7 @@ impl PeerSession {
         match self {
             Self::Wrs(s) => s.diagnostics().await,
             Self::Str0m(s) => s.diagnostics().await,
+            Self::Quinn(s) => s.diagnostics().await,
         }
     }
 
@@ -49,6 +55,7 @@ impl PeerSession {
         match self {
             Self::Wrs(s) => s.close().await,
             Self::Str0m(s) => s.close().await,
+            Self::Quinn(s) => s.close().await,
         }
     }
 }
