@@ -187,7 +187,7 @@ async fn interactive_send(base_dir: &Path) -> Result<()> {
         bail!("Il tuo amico sta usando una versione vecchia ({}). Assicuratevi di usare entrambi lo stesso zip.", answer.engine);
     }
 
-    println!("\nConnessione diretta in corso (attesa max 90 secondi)...");
+    println!("\nConnessione diretta in corso (attesa max 30 secondi)...");
     match waiter.connect_with_answer(&answer.sdp).await {
         Ok(s) => {
             let session = PeerSession::Str0m(s);
@@ -263,7 +263,7 @@ async fn interactive_recv(base_dir: &Path) -> Result<()> {
     } else {
         println!("Copia il codice di risposta qui sopra e invialo al tuo amico.");
     }
-    println!("In attesa che il tuo amico importi la risposta (max 90 secondi)...");
+    println!("In attesa che il tuo amico importi la risposta (max 30 secondi)...");
 
     let out_dir = base_dir.join("Ricevuti");
     match waiter.wait_connected().await {

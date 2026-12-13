@@ -7,7 +7,6 @@ use str0m::change::{SdpAnswer, SdpOffer, SdpPendingOffer};
 use str0m::channel::ChannelId;
 use str0m::net::{Protocol, Receive};
 use str0m::{Candidate, Event, IceConnectionState, Input, Output, Rtc};
-use tokio::net::UdpSocket;
 use tokio::sync::{mpsc, Mutex};
 
 use crate::code::{compute_sas, encode_code, CodeKind};
@@ -57,6 +56,7 @@ impl UdpCounters {
 pub struct Str0mSession {
     cmd_tx: mpsc::Sender<Cmd>,
     rx: Arc<Mutex<mpsc::Receiver<LinkMessage>>>,
+    closed_rx: Arc<Mutex<Option<tokio::sync::oneshot::Receiver<()>>>>,
     pub local_sdp: String,
     pub remote_sdp: String,
     pub ice_gather_secs: f64,
@@ -375,19 +375,19 @@ async fn run_str0m_until_open(
     sas_code: String,
 ) -> Result<Str0mSession> {
     drain_stale_udp(&std_socket);
-    std_socket.set_nonblocking(true)?;
+    std_socket.set_nonblocking(false)?;
     let local_addr = std_socket.local_addr()?;
-    let socket = UdpSocket::from_std(std_socket)?;
 
     let (cmd_tx, mut cmd_rx) = mpsc::channel::<Cmd>(128);
     let (msg_tx, msg_rx) = mpsc::channel::<LinkMessage>(RECV_CHANNEL_CAP);
     let (open_tx, mut open_rx) = tokio::sync::oneshot::channel::<Result<String>>();
+    let (closed_tx, closed_rx) = tokio::sync::oneshot::channel::<()>();
     let ice_final_state = Arc::new(Mutex::new("New".to_string()));
     let ice_state_ref = ice_final_state.clone();
     let counters = Arc::new(UdpCounters::default());
     let ctr = counters.clone();
 
-    tokio::spawn(async move {
+    std::thread::spawn(move || {
         let loop_start = Instant::now();
         let mut open_tx = Some(open_tx);
         let mut active_cid = initial_cid;
@@ -397,6 +397,7 @@ async fn run_str0m_until_open(
         let mut recv_buf = vec![0u8; 65536];
         let mut last_peer_addr: Option<SocketAddr> = None;
         let mut closing = false;
+        let mut close_deadline: Option<Instant> = None;
         let mut last_stun_keepalive = Instant::now();
 
         loop {
@@ -408,6 +409,18 @@ async fn run_str0m_until_open(
                     )));
                 }
                 break;
+            }
+
+            while pending_writes.len() < 64 {
+                let Ok(cmd) = cmd_rx.try_recv() else { break };
+                match cmd {
+                    Cmd::SendText(txt) => pending_writes.push_back((false, txt.into_bytes())),
+                    Cmd::SendBinary(bin) => pending_writes.push_back((true, bin)),
+                    Cmd::Close => {
+                        closing = true;
+                        break;
+                    }
+                }
             }
 
             if channel_open {
@@ -439,7 +452,7 @@ async fn run_str0m_until_open(
             let next_timeout = loop {
                 match rtc.poll_output() {
                     Ok(Output::Transmit(t)) => {
-                        match socket.send_to(&t.contents, t.destination).await {
+                        match std_socket.send_to(&t.contents, t.destination) {
                             Ok(_) => {
                                 if is_private_ip(t.destination.ip()) {
                                     ctr.tx_priv.fetch_add(1, Ordering::Relaxed);
@@ -455,7 +468,9 @@ async fn run_str0m_until_open(
                     Ok(Output::Timeout(t)) => break t,
                     Ok(Output::Event(evt)) => match evt {
                         Event::IceConnectionStateChange(st) => {
-                            *ice_state_ref.lock().await = format!("{st:?}");
+                            if let Ok(mut g) = ice_state_ref.try_lock() {
+                                *g = format!("{st:?}");
+                            }
                             if st == IceConnectionState::Disconnected {
                                 if let Some(tx) = open_tx.take() {
                                     let _ = tx.send(Err(anyhow::anyhow!(
@@ -481,7 +496,7 @@ async fn run_str0m_until_open(
                             } else {
                                 LinkMessage::Text(String::from_utf8_lossy(&d.data).to_string())
                             };
-                            if msg_tx.send(item).await.is_err() {
+                            if msg_tx.blocking_send(item).is_err() {
                                 closing = true;
                             }
                         }
@@ -504,76 +519,63 @@ async fn run_str0m_until_open(
             };
 
             if closing && pending_writes.is_empty() {
-                rtc.disconnect();
-                break;
+                let deadline = close_deadline.get_or_insert_with(|| Instant::now() + Duration::from_millis(500));
+                if Instant::now() >= *deadline {
+                    rtc.disconnect();
+                    break;
+                }
             }
 
             if !channel_open && last_stun_keepalive.elapsed() >= Duration::from_secs(8) {
                 if let Some(addr) = stun_addrs.first() {
                     let req = build_stun_binding_request(*b"DropLinkKeep");
-                    let _ = socket.send_to(&req, addr).await;
+                    let _ = std_socket.send_to(&req, addr);
                 }
                 last_stun_keepalive = Instant::now();
             }
 
-            // Virtual clock anchored at rtc_t0 so chat delay never triggers a sudden DTLS timeout jump.
             let rtc_now = rtc_t0 + loop_start.elapsed();
             let wait_dur = next_timeout
                 .saturating_duration_since(rtc_now)
-                .clamp(Duration::from_millis(2), Duration::from_millis(20));
+                .clamp(Duration::from_millis(2), Duration::from_millis(15));
+            let _ = std_socket.set_read_timeout(Some(wait_dur));
 
-            let backpressure_full = pending_writes.len() >= 64;
-
-            tokio::select! {
-                biased;
-                res = socket.recv_from(&mut recv_buf) => {
-                    match res {
-                        Ok((n, source)) => {
-                            if stun_addrs.contains(&source) {
-                                continue;
+            match std_socket.recv_from(&mut recv_buf) {
+                Ok((n, source)) => {
+                    if !stun_addrs.contains(&source) {
+                        ctr.rx_ok.fetch_add(1, Ordering::Relaxed);
+                        let recv_now = rtc_t0 + loop_start.elapsed();
+                        if let Ok(contents) = recv_buf[..n].try_into() {
+                            let input = Input::Receive(
+                                recv_now,
+                                Receive {
+                                    proto: Protocol::Udp,
+                                    source,
+                                    destination: local_addr,
+                                    contents,
+                                },
+                            );
+                            if rtc.accepts(&input) {
+                                ctr.rx_acc.fetch_add(1, Ordering::Relaxed);
+                                last_peer_addr = Some(source);
+                                let _ = rtc.handle_input(input);
                             }
-                            ctr.rx_ok.fetch_add(1, Ordering::Relaxed);
-                            let recv_now = rtc_t0 + loop_start.elapsed();
-                            if let Ok(contents) = recv_buf[..n].try_into() {
-                                let input = Input::Receive(
-                                    recv_now,
-                                    Receive {
-                                        proto: Protocol::Udp,
-                                        source,
-                                        destination: local_addr,
-                                        contents,
-                                    },
-                                );
-                                if rtc.accepts(&input) {
-                                    ctr.rx_acc.fetch_add(1, Ordering::Relaxed);
-                                    last_peer_addr = Some(source);
-                                    let _ = rtc.handle_input(input);
-                                }
-                            }
-                        }
-                        Err(_) => {
-                            ctr.rx_err.fetch_add(1, Ordering::Relaxed);
                         }
                     }
                 }
-                cmd = cmd_rx.recv(), if !backpressure_full => {
-                    match cmd {
-                        Some(Cmd::SendText(txt)) => {
-                            pending_writes.push_back((false, txt.into_bytes()));
-                        }
-                        Some(Cmd::SendBinary(bin)) => {
-                            pending_writes.push_back((true, bin));
-                        }
-                        Some(Cmd::Close) | None => {
-                            closing = true;
-                        }
-                    }
-                }
-                _ = tokio::time::sleep(wait_dur) => {
-                    let _ = rtc.handle_input(Input::Timeout(rtc_t0 + loop_start.elapsed()));
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                    ) => {}
+                Err(_) => {
+                    ctr.rx_err.fetch_add(1, Ordering::Relaxed);
                 }
             }
+
+            let _ = rtc.handle_input(Input::Timeout(rtc_t0 + loop_start.elapsed()));
         }
+        let _ = closed_tx.send(());
     });
 
     let wait_start = Instant::now();
@@ -608,6 +610,7 @@ async fn run_str0m_until_open(
     Ok(Str0mSession {
         cmd_tx,
         rx: Arc::new(Mutex::new(msg_rx)),
+        closed_rx: Arc::new(Mutex::new(Some(closed_rx))),
         local_sdp,
         remote_sdp,
         ice_gather_secs,
@@ -662,5 +665,8 @@ impl Str0mSession {
 
     pub async fn close(&self) {
         let _ = self.cmd_tx.send(Cmd::Close).await;
+        if let Some(rx) = self.closed_rx.lock().await.take() {
+            let _ = tokio::time::timeout(Duration::from_secs(2), rx).await;
+        }
     }
 }

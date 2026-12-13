@@ -20,7 +20,7 @@ pub const ENGINE_ID: &str = "wrs";
 pub const SEND_BUFFER_LIMIT: usize = 4 * 1024 * 1024;
 pub const LOW_WATER_MARK: u32 = 512 * 1024;
 pub const RECV_CHANNEL_CAP: usize = 64;
-pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(90);
+pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 pub const GATHER_TIMEOUT: Duration = Duration::from_secs(15);
 
 #[derive(Debug)]
