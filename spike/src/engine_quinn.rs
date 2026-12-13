@@ -15,7 +15,7 @@ use crate::code::{encode_code, CodeKind};
 use crate::engine_str0m::{
     build_stun_binding_request, find_outbound_local_ip, parse_stun_binding_response,
 };
-use crate::engine_wrs::{LinkDiagnostics, LinkMessage, CONNECT_TIMEOUT};
+use crate::engine_wrs::{LinkDiagnostics, LinkMessage};
 use crate::report::CandidateCounts;
 
 pub const ENGINE_QUINN: &str = "quinn";
@@ -189,7 +189,7 @@ impl QuinnOfferWaiter {
             serde_json::from_str(answer_json).context("Codice di risposta QUIC non valido")?;
 
         let (peer_addr, punch_stats, socket) =
-            hole_punch_udp(self.socket, self.stun_addrs, &remote_desc).await?;
+            hole_punch_udp(self.socket, self.stun_addrs, &remote_desc, false).await?;
 
         // Give server a brief moment to bind Endpoint::new on its confirmed socket.
         tokio::time::sleep(Duration::from_millis(250)).await;
@@ -262,7 +262,7 @@ pub async fn create_quinn_answer(offer_json: &str, use_stun: bool) -> Result<Qui
 impl QuinnAnswerWaiter {
     pub async fn wait_connected(self) -> Result<QuinnSession> {
         let (peer_addr, punch_stats, socket) =
-            hole_punch_udp(self.socket, self.stun_addrs, &self.remote_desc).await?;
+            hole_punch_udp(self.socket, self.stun_addrs, &self.remote_desc, true).await?;
 
         socket.set_nonblocking(true)?;
         let endpoint = Endpoint::new(
@@ -305,6 +305,7 @@ async fn hole_punch_udp(
     socket: StdUdpSocket,
     stun_addrs: Vec<SocketAddr>,
     remote: &QuinnDescriptor,
+    passive_first: bool,
 ) -> Result<(SocketAddr, String, StdUdpSocket)> {
     let remote_pub = remote.pub_ep;
     let remote_priv = remote.priv_ep;
@@ -312,7 +313,9 @@ async fn hole_punch_udp(
     tokio::task::spawn_blocking(move || {
         let _ = socket.set_read_timeout(Some(Duration::from_millis(100)));
         let start = Instant::now();
+        let mut active = !passive_first;
         let mut last_ping = Instant::now() - Duration::from_secs(1);
+        let mut last_keepalive = Instant::now();
         let mut last_print = Instant::now() - Duration::from_secs(1);
         let mut tx_ok: u64 = 0;
         let mut tx_err: u64 = 0;
@@ -321,9 +324,13 @@ async fn hole_punch_udp(
         let mut confirmed: Option<SocketAddr> = None;
         let mut both_ok_since: Option<Instant> = None;
         let mut buf = [0u8; 512];
+        let total_timeout = Duration::from_secs(45);
 
         loop {
             let elapsed = start.elapsed();
+            if !active && elapsed >= Duration::from_secs(15) {
+                active = true;
+            }
             if let Some(ok_t) = both_ok_since {
                 if ok_t.elapsed() >= Duration::from_millis(350) {
                     println!();
@@ -334,14 +341,14 @@ async fn hole_punch_udp(
                     return Ok((confirmed.unwrap(), stats, socket));
                 }
             }
-            if elapsed >= CONNECT_TIMEOUT {
+            if elapsed >= total_timeout {
                 println!();
                 bail!(
                     "Impossibile stabilire una connessione diretta con questa rete (punch tx:{tx_ok} err:{tx_err} ping:{rx_ping} pong:{rx_pong}). Prova un'altra rete o verifica il firewall."
                 );
             }
 
-            if last_ping.elapsed() >= Duration::from_millis(200) {
+            if active && last_ping.elapsed() >= Duration::from_millis(200) {
                 match socket.send_to(PUNCH_PING, remote_priv) {
                     Ok(_) => tx_ok += 1,
                     Err(_) => tx_err += 1,
@@ -353,6 +360,12 @@ async fn hole_punch_udp(
                     }
                 }
                 last_ping = Instant::now();
+            } else if !active && last_keepalive.elapsed() >= Duration::from_secs(8) {
+                if let Some(addr) = stun_addrs.first() {
+                    let req = build_stun_binding_request(*b"DropKeepQuin");
+                    let _ = socket.send_to(&req, addr);
+                }
+                last_keepalive = Instant::now();
             }
 
             match socket.recv_from(&mut buf) {
@@ -363,10 +376,12 @@ async fn hole_punch_udp(
                     let data = &buf[..n];
                     if data == PUNCH_PING {
                         rx_ping += 1;
+                        active = true;
                         let _ = socket.send_to(PUNCH_PONG, src);
                         confirmed.get_or_insert(src);
                     } else if data == PUNCH_PONG {
                         rx_pong += 1;
+                        active = true;
                         confirmed = Some(src);
                     }
                     if confirmed.is_some() && rx_pong > 0 && both_ok_since.is_none() {
@@ -383,9 +398,10 @@ async fn hole_punch_udp(
 
             if last_print.elapsed() >= Duration::from_secs(2) {
                 let s = elapsed.as_secs();
+                let mode = if active { "attivo" } else { "ascolto" };
                 print!(
-                    "\r[punch {s:2}s/{}s] tx:{tx_ok} (err:{tx_err}) | rx(ping:{rx_ping} pong:{rx_pong})   ",
-                    CONNECT_TIMEOUT.as_secs()
+                    "\r[punch {s:2}s/{}s {mode}] tx:{tx_ok} (err:{tx_err}) | rx(ping:{rx_ping} pong:{rx_pong})   ",
+                    total_timeout.as_secs()
                 );
                 let _ = std::io::stdout().flush();
                 last_print = Instant::now();
