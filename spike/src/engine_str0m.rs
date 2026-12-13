@@ -29,6 +29,30 @@ enum Cmd {
     Close,
 }
 
+#[derive(Default)]
+struct UdpCounters {
+    tx_pub: AtomicU64,
+    tx_priv: AtomicU64,
+    tx_err: AtomicU64,
+    rx_ok: AtomicU64,
+    rx_acc: AtomicU64,
+    rx_err: AtomicU64,
+}
+
+impl UdpCounters {
+    fn summary(&self) -> String {
+        format!(
+            "tx(pub:{} priv:{} err:{}) rx(ok:{} acc:{} err:{})",
+            self.tx_pub.load(Ordering::Relaxed),
+            self.tx_priv.load(Ordering::Relaxed),
+            self.tx_err.load(Ordering::Relaxed),
+            self.rx_ok.load(Ordering::Relaxed),
+            self.rx_acc.load(Ordering::Relaxed),
+            self.rx_err.load(Ordering::Relaxed),
+        )
+    }
+}
+
 #[derive(Clone)]
 pub struct Str0mSession {
     cmd_tx: mpsc::Sender<Cmd>,
@@ -39,12 +63,12 @@ pub struct Str0mSession {
     pub sas_code: String,
     pub selected_pair_type: String,
     pub ice_final_state: Arc<Mutex<String>>,
-    pub udp_tx_count: Arc<AtomicU64>,
-    pub udp_rx_count: Arc<AtomicU64>,
+    counters: Arc<UdpCounters>,
 }
 
 pub struct Str0mOfferWaiter {
     rtc: Rtc,
+    rtc_t0: Instant,
     pending: SdpPendingOffer,
     cid: ChannelId,
     socket: StdUdpSocket,
@@ -56,6 +80,7 @@ pub struct Str0mOfferWaiter {
 
 pub struct Str0mAnswerWaiter {
     rtc: Rtc,
+    rtc_t0: Instant,
     socket: StdUdpSocket,
     stun_addrs: Vec<SocketAddr>,
     pub answer_code: String,
@@ -72,9 +97,9 @@ pub(crate) fn find_outbound_local_ip() -> Result<IpAddr> {
 
 pub(crate) fn build_stun_binding_request(tx_id: [u8; 12]) -> [u8; 20] {
     let mut pkt = [0u8; 20];
-    pkt[0..2].copy_from_slice(&0x0001u16.to_be_bytes()); // Binding Request
-    pkt[2..4].copy_from_slice(&0x0000u16.to_be_bytes()); // Length 0
-    pkt[4..8].copy_from_slice(&0x2112_A442u32.to_be_bytes()); // Magic Cookie
+    pkt[0..2].copy_from_slice(&0x0001u16.to_be_bytes());
+    pkt[2..4].copy_from_slice(&0x0000u16.to_be_bytes());
+    pkt[4..8].copy_from_slice(&0x2112_A442u32.to_be_bytes());
     pkt[8..20].copy_from_slice(&tx_id);
     pkt
 }
@@ -105,7 +130,6 @@ pub(crate) fn parse_stun_binding_response(buf: &[u8], expected_tx: &[u8; 12]) ->
         }
         let val = &buf[pos..pos + attr_len];
         if attr_type == 0x0020 && val.len() >= 8 && val[1] == 0x01 {
-            // XOR-MAPPED-ADDRESS IPv4
             let port = u16::from_be_bytes([val[2], val[3]]) ^ 0x2112;
             let ip_bytes = [
                 val[4] ^ magic[0],
@@ -166,7 +190,21 @@ fn gather_srflx(socket: &StdUdpSocket) -> (Vec<SocketAddr>, Option<SocketAddr>) 
     (stun_addrs, None)
 }
 
-fn setup_socket_and_candidates(rtc: &mut Rtc, use_stun: bool) -> Result<(StdUdpSocket, Vec<SocketAddr>, f64)> {
+fn drain_stale_udp(socket: &StdUdpSocket) {
+    let _ = socket.set_nonblocking(true);
+    let mut buf = [0u8; 2048];
+    for _ in 0..32 {
+        match socket.recv_from(&mut buf) {
+            Ok(_) => {}
+            Err(_) => break,
+        }
+    }
+}
+
+fn setup_socket_and_candidates(
+    rtc: &mut Rtc,
+    use_stun: bool,
+) -> Result<(StdUdpSocket, Vec<SocketAddr>, f64)> {
     let start = Instant::now();
     let local_ip = find_outbound_local_ip().unwrap_or(IpAddr::V4([127, 0, 0, 1].into()));
     let socket = StdUdpSocket::bind(SocketAddr::new(local_ip, 0))
@@ -192,12 +230,17 @@ fn setup_socket_and_candidates(rtc: &mut Rtc, use_stun: bool) -> Result<(StdUdpS
     Ok((socket, stun_addrs, elapsed))
 }
 
-pub async fn create_str0m_offer(use_stun: bool) -> Result<Str0mOfferWaiter> {
+fn build_rtc(now: Instant) -> Rtc {
     let mut builder = Rtc::builder();
     builder.set_initial_stun_rto(Duration::from_millis(300));
     builder.set_max_stun_rto(Duration::from_millis(1000));
     builder.set_max_stun_retransmits(95);
-    let mut rtc = builder.build(Instant::now());
+    builder.build(now)
+}
+
+pub async fn create_str0m_offer(use_stun: bool) -> Result<Str0mOfferWaiter> {
+    let rtc_t0 = Instant::now();
+    let mut rtc = build_rtc(rtc_t0);
     let (socket, stun_addrs, ice_gather_secs) = setup_socket_and_candidates(&mut rtc, use_stun)?;
 
     let mut change = rtc.sdp_api();
@@ -210,6 +253,7 @@ pub async fn create_str0m_offer(use_stun: bool) -> Result<Str0mOfferWaiter> {
 
     Ok(Str0mOfferWaiter {
         rtc,
+        rtc_t0,
         pending,
         cid,
         socket,
@@ -227,7 +271,7 @@ impl Str0mOfferWaiter {
             let stop_flag = stop.clone();
             tokio::spawn(async move {
                 while !stop_flag.load(Ordering::Relaxed) {
-                    tokio::time::sleep(Duration::from_secs(10)).await;
+                    tokio::time::sleep(Duration::from_secs(8)).await;
                     if stop_flag.load(Ordering::Relaxed) {
                         break;
                     }
@@ -252,6 +296,7 @@ impl Str0mOfferWaiter {
 
         run_str0m_until_open(
             self.rtc,
+            self.rtc_t0,
             Some(self.cid),
             self.socket,
             self.stun_addrs,
@@ -265,11 +310,8 @@ impl Str0mOfferWaiter {
 }
 
 pub async fn create_str0m_answer(offer_sdp_str: &str, use_stun: bool) -> Result<Str0mAnswerWaiter> {
-    let mut builder = Rtc::builder();
-    builder.set_initial_stun_rto(Duration::from_millis(300));
-    builder.set_max_stun_rto(Duration::from_millis(1000));
-    builder.set_max_stun_retransmits(95);
-    let mut rtc = builder.build(Instant::now());
+    let rtc_t0 = Instant::now();
+    let mut rtc = build_rtc(rtc_t0);
     let (socket, stun_addrs, ice_gather_secs) = setup_socket_and_candidates(&mut rtc, use_stun)?;
 
     let offer = SdpOffer::from_sdp_string(offer_sdp_str)
@@ -283,6 +325,7 @@ pub async fn create_str0m_answer(offer_sdp_str: &str, use_stun: bool) -> Result<
 
     Ok(Str0mAnswerWaiter {
         rtc,
+        rtc_t0,
         socket,
         stun_addrs,
         answer_code,
@@ -299,6 +342,7 @@ impl Str0mAnswerWaiter {
 
         run_str0m_until_open(
             self.rtc,
+            self.rtc_t0,
             None,
             self.socket,
             self.stun_addrs,
@@ -311,9 +355,17 @@ impl Str0mAnswerWaiter {
     }
 }
 
+fn is_private_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => v4.is_private() || v4.is_loopback() || v4.is_link_local(),
+        IpAddr::V6(v6) => v6.is_loopback() || v6.is_unicast_link_local(),
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn run_str0m_until_open(
     mut rtc: Rtc,
+    rtc_t0: Instant,
     initial_cid: Option<ChannelId>,
     std_socket: StdUdpSocket,
     stun_addrs: Vec<SocketAddr>,
@@ -322,21 +374,21 @@ async fn run_str0m_until_open(
     ice_gather_secs: f64,
     sas_code: String,
 ) -> Result<Str0mSession> {
+    drain_stale_udp(&std_socket);
     std_socket.set_nonblocking(true)?;
     let local_addr = std_socket.local_addr()?;
     let socket = UdpSocket::from_std(std_socket)?;
 
     let (cmd_tx, mut cmd_rx) = mpsc::channel::<Cmd>(128);
     let (msg_tx, msg_rx) = mpsc::channel::<LinkMessage>(RECV_CHANNEL_CAP);
-    let (open_tx, open_rx) = tokio::sync::oneshot::channel::<Result<String>>();
+    let (open_tx, mut open_rx) = tokio::sync::oneshot::channel::<Result<String>>();
     let ice_final_state = Arc::new(Mutex::new("New".to_string()));
     let ice_state_ref = ice_final_state.clone();
-    let udp_tx_count = Arc::new(AtomicU64::new(0));
-    let udp_rx_count = Arc::new(AtomicU64::new(0));
-    let tx_ctr = udp_tx_count.clone();
-    let rx_ctr = udp_rx_count.clone();
+    let counters = Arc::new(UdpCounters::default());
+    let ctr = counters.clone();
 
     tokio::spawn(async move {
+        let loop_start = Instant::now();
         let mut open_tx = Some(open_tx);
         let mut active_cid = initial_cid;
         let mut channel_open = false;
@@ -351,15 +403,13 @@ async fn run_str0m_until_open(
             if !rtc.is_alive() {
                 if let Some(tx) = open_tx.take() {
                     let _ = tx.send(Err(anyhow::anyhow!(
-                        "Connessione chiusa (UDP inviati={}, ricevuti={}).",
-                        tx_ctr.load(Ordering::Relaxed),
-                        rx_ctr.load(Ordering::Relaxed)
+                        "Connessione chiusa ({}).",
+                        ctr.summary()
                     )));
                 }
                 break;
             }
 
-            // Flush queued writes if channel is open and buffer allows.
             if channel_open {
                 if let Some(cid) = active_cid {
                     while let Some((is_bin, data)) = pending_writes.front() {
@@ -386,12 +436,21 @@ async fn run_str0m_until_open(
                 }
             }
 
-            // Poll str0m outputs until Timeout.
             let next_timeout = loop {
                 match rtc.poll_output() {
                     Ok(Output::Transmit(t)) => {
-                        tx_ctr.fetch_add(1, Ordering::Relaxed);
-                        let _ = socket.send_to(&t.contents, t.destination).await;
+                        match socket.send_to(&t.contents, t.destination).await {
+                            Ok(_) => {
+                                if is_private_ip(t.destination.ip()) {
+                                    ctr.tx_priv.fetch_add(1, Ordering::Relaxed);
+                                } else {
+                                    ctr.tx_pub.fetch_add(1, Ordering::Relaxed);
+                                }
+                            }
+                            Err(_) => {
+                                ctr.tx_err.fetch_add(1, Ordering::Relaxed);
+                            }
+                        }
                     }
                     Ok(Output::Timeout(t)) => break t,
                     Ok(Output::Event(evt)) => match evt {
@@ -400,13 +459,12 @@ async fn run_str0m_until_open(
                             if st == IceConnectionState::Disconnected {
                                 if let Some(tx) = open_tx.take() {
                                     let _ = tx.send(Err(anyhow::anyhow!(
-                                        "Connessione ICE persa (UDP inviati={}, ricevuti={}).",
-                                        tx_ctr.load(Ordering::Relaxed),
-                                        rx_ctr.load(Ordering::Relaxed)
+                                        "Connessione ICE persa ({}).",
+                                        ctr.summary()
                                     )));
                                 }
                                 rtc.disconnect();
-                                break Instant::now();
+                                break rtc_t0 + loop_start.elapsed();
                             }
                         }
                         Event::ChannelOpen(cid, _label) => {
@@ -434,10 +492,13 @@ async fn run_str0m_until_open(
                     },
                     Err(e) => {
                         if let Some(tx) = open_tx.take() {
-                            let _ = tx.send(Err(anyhow::anyhow!("Errore motore str0m: {e}")));
+                            let _ = tx.send(Err(anyhow::anyhow!(
+                                "Errore motore str0m: {e} ({})",
+                                ctr.summary()
+                            )));
                         }
                         rtc.disconnect();
-                        break Instant::now();
+                        break rtc_t0 + loop_start.elapsed();
                     }
                 }
             };
@@ -447,8 +508,7 @@ async fn run_str0m_until_open(
                 break;
             }
 
-            // Keep NAT mapping alive while waiting for handshake.
-            if !channel_open && last_stun_keepalive.elapsed() >= Duration::from_secs(10) {
+            if !channel_open && last_stun_keepalive.elapsed() >= Duration::from_secs(8) {
                 if let Some(addr) = stun_addrs.first() {
                     let req = build_stun_binding_request(*b"DropLinkKeep");
                     let _ = socket.send_to(&req, addr).await;
@@ -456,37 +516,43 @@ async fn run_str0m_until_open(
                 last_stun_keepalive = Instant::now();
             }
 
-            let now = Instant::now();
+            // Virtual clock anchored at rtc_t0 so chat delay never triggers a sudden DTLS timeout jump.
+            let rtc_now = rtc_t0 + loop_start.elapsed();
             let wait_dur = next_timeout
-                .saturating_duration_since(now)
-                .min(Duration::from_millis(20));
+                .saturating_duration_since(rtc_now)
+                .clamp(Duration::from_millis(2), Duration::from_millis(20));
 
             let backpressure_full = pending_writes.len() >= 64;
 
             tokio::select! {
-                _ = tokio::time::sleep(wait_dur) => {
-                    let _ = rtc.handle_input(Input::Timeout(Instant::now()));
-                }
+                biased;
                 res = socket.recv_from(&mut recv_buf) => {
-                    if let Ok((n, source)) = res {
-                        if stun_addrs.contains(&source) {
-                            continue;
-                        }
-                        rx_ctr.fetch_add(1, Ordering::Relaxed);
-                        last_peer_addr = Some(source);
-                        if let Ok(contents) = recv_buf[..n].try_into() {
-                            let input = Input::Receive(
-                                Instant::now(),
-                                Receive {
-                                    proto: Protocol::Udp,
-                                    source,
-                                    destination: local_addr,
-                                    contents,
-                                },
-                            );
-                            if rtc.accepts(&input) {
-                                let _ = rtc.handle_input(input);
+                    match res {
+                        Ok((n, source)) => {
+                            if stun_addrs.contains(&source) {
+                                continue;
                             }
+                            ctr.rx_ok.fetch_add(1, Ordering::Relaxed);
+                            let recv_now = rtc_t0 + loop_start.elapsed();
+                            if let Ok(contents) = recv_buf[..n].try_into() {
+                                let input = Input::Receive(
+                                    recv_now,
+                                    Receive {
+                                        proto: Protocol::Udp,
+                                        source,
+                                        destination: local_addr,
+                                        contents,
+                                    },
+                                );
+                                if rtc.accepts(&input) {
+                                    ctr.rx_acc.fetch_add(1, Ordering::Relaxed);
+                                    last_peer_addr = Some(source);
+                                    let _ = rtc.handle_input(input);
+                                }
+                            }
+                        }
+                        Err(_) => {
+                            ctr.rx_err.fetch_add(1, Ordering::Relaxed);
                         }
                     }
                 }
@@ -503,12 +569,14 @@ async fn run_str0m_until_open(
                         }
                     }
                 }
+                _ = tokio::time::sleep(wait_dur) => {
+                    let _ = rtc.handle_input(Input::Timeout(rtc_t0 + loop_start.elapsed()));
+                }
             }
         }
     });
 
     let wait_start = Instant::now();
-    let mut open_rx = open_rx;
     let mut ticker = tokio::time::interval(Duration::from_secs(2));
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let selected_pair_type = loop {
@@ -522,17 +590,15 @@ async fn run_str0m_until_open(
                 if secs >= CONNECT_TIMEOUT.as_secs() {
                     println!();
                     bail!(
-                        "Impossibile stabilire una connessione diretta con questa rete (UDP inviati={}, ricevuti={}). Prova un'altra rete o verifica il firewall.",
-                        udp_tx_count.load(Ordering::Relaxed),
-                        udp_rx_count.load(Ordering::Relaxed)
+                        "Impossibile stabilire una connessione diretta con questa rete ({}). Prova un'altra rete o verifica il firewall.",
+                        counters.summary()
                     );
                 }
                 use std::io::Write;
                 print!(
-                    "\r[attesa {secs:2}s/{}s] UDP inviati: {}, ricevuti: {}   ",
+                    "\r[attesa {secs:2}s/{}s] {}   ",
                     CONNECT_TIMEOUT.as_secs(),
-                    udp_tx_count.load(Ordering::Relaxed),
-                    udp_rx_count.load(Ordering::Relaxed)
+                    counters.summary()
                 );
                 let _ = std::io::stdout().flush();
             }
@@ -548,19 +614,13 @@ async fn run_str0m_until_open(
         sas_code,
         selected_pair_type,
         ice_final_state,
-        udp_tx_count,
-        udp_rx_count,
+        counters,
     })
 }
 
 fn classify_peer_addr(addr: Option<SocketAddr>) -> String {
     match addr.map(|a| a.ip()) {
-        Some(IpAddr::V4(v4)) if v4.is_private() || v4.is_loopback() || v4.is_link_local() => {
-            "Diretta (stessa rete)".to_string()
-        }
-        Some(IpAddr::V6(v6)) if v6.is_loopback() || v6.is_unicast_link_local() => {
-            "Diretta (stessa rete)".to_string()
-        }
+        Some(ip) if is_private_ip(ip) => "Diretta (stessa rete)".to_string(),
         Some(_) => "Diretta via Internet".to_string(),
         None => "Diretta".to_string(),
     }
@@ -596,11 +656,7 @@ impl Str0mSession {
             remote_candidates: CandidateCounts::from_sdp(&self.remote_sdp),
             sas_code: self.sas_code.clone(),
             selected_pair_type: self.selected_pair_type.clone(),
-            ice_final_state: format!(
-                "{state} (UDP tx={}, rx={})",
-                self.udp_tx_count.load(Ordering::Relaxed),
-                self.udp_rx_count.load(Ordering::Relaxed)
-            ),
+            ice_final_state: format!("{state} ({})", self.counters.summary()),
         }
     }
 
