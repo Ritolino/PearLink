@@ -40,7 +40,10 @@ pub enum TransferPhase {
         conn_kind: ConnectionKind,
         done: u64,
         total: u64,
-        started_at: Instant,
+        last_sample_at: Instant,
+        last_sample_bytes: u64,
+        display_speed_mb: f64,
+        display_eta_secs: f64,
         is_sender: bool,
     },
     Completed {
@@ -432,19 +435,49 @@ impl DropLinkApp {
                         conn_kind,
                         done: 0,
                         total,
-                        started_at: Instant::now(),
+                        last_sample_at: Instant::now(),
+                        last_sample_bytes: 0,
+                        display_speed_mb: 0.0,
+                        display_eta_secs: 0.0,
                         is_sender,
                     };
                 }
                 UiEvent::Progress { done, total } => {
+                    let paused = self.control.as_ref().is_some_and(|c| c.is_paused());
                     if let TransferPhase::Transferring {
                         done: d,
                         total: t,
+                        last_sample_at,
+                        last_sample_bytes,
+                        display_speed_mb,
+                        display_eta_secs,
                         ..
                     } = &mut self.phase
                     {
                         *d = done;
                         *t = total;
+                        if paused {
+                            *last_sample_at = Instant::now();
+                            *last_sample_bytes = done;
+                        } else {
+                            let elapsed = last_sample_at.elapsed().as_secs_f64();
+                            if elapsed >= 0.5 {
+                                let delta = done.saturating_sub(*last_sample_bytes) as f64;
+                                let inst_mb = (delta / (1024.0 * 1024.0)) / elapsed;
+                                *display_speed_mb = if *display_speed_mb > 0.01 {
+                                    0.35 * inst_mb + 0.65 * *display_speed_mb
+                                } else {
+                                    inst_mb
+                                };
+                                *display_eta_secs = if *display_speed_mb > 0.01 && total > done {
+                                    ((total - done) as f64 / (1024.0 * 1024.0)) / *display_speed_mb
+                                } else {
+                                    0.0
+                                };
+                                *last_sample_at = Instant::now();
+                                *last_sample_bytes = done;
+                            }
+                        }
                     }
                 }
                 UiEvent::Finished { summary, is_sender } => {
