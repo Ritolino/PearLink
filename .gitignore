@@ -1,0 +1,33 @@
+# Binaries, builds & packages
+*.app/
+*.app
+*.dmg
+*.exe
+*.msi
+_internal/
+build/
+dist/
+*.dist/
+*.build/
+Output/
+artifacts/
+*.zip
+*.o
+*.dSYM
+__pycache__/
+.venv/
+.swiftpm/
+.DS_Store
+Thumbs.db
+
+# Rust build & runtime data (do NOT ignore Cargo.lock)
+target/
+Data/
+*.part
+
+# Local AI coordination & reference docs
+AGENTS.md
+00_MAIN_BRIEF.md
+ROADMAP.md
+IMPLEMENTAZIONI.md
+docs/reference/

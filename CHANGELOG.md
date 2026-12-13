@@ -1,0 +1,12 @@
+# Changelog
+
+All notable changes to DropLink will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased] (WIP)
+
+### Added
+- Initial Day-1 project scaffolding and directory layout (`src/`, `resources/`, `scripts/`, `assets/`, `docs/`).
+- Project documentation: `README.md`, `README.it.md`, `docs/ARCHITECTURE.md`, `docs/DECISIONS_AND_BUGS.md`, `docs/RELEASE_AV_CHECKLIST.md`.
+- `.gitignore` and dual licensing (`LICENSE-MIT`, `LICENSE-APACHE`).
