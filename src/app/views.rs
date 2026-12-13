@@ -30,9 +30,11 @@ fn primary_button(ui: &mut egui::Ui, enabled: bool, label: &str) -> egui::Respon
         egui::Color32::from_rgb(65, 68, 92)
     })
     .stroke(egui::Stroke::NONE)
-    .corner_radius(10.0)
-    .min_size(egui::vec2(ui.available_width(), 42.0));
-    ui.add_enabled(enabled, btn)
+    .corner_radius(10.0);
+    ui.add_enabled_ui(enabled, |ui| {
+        ui.add_sized(egui::vec2(ui.available_width(), 42.0), btn)
+    })
+    .inner
 }
 
 fn card_frame(ui: &egui::Ui) -> egui::Frame {
@@ -88,8 +90,8 @@ impl DropLinkApp {
                 ui.add_space(6.0);
             }
 
-            draw_droplink_badge(ui, 34.0);
-            ui.add_space(4.0);
+            ui.image((self.logo_tex.id(), egui::vec2(38.0, 38.0)));
+            ui.add_space(6.0);
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
                 ui.heading(egui::RichText::new("DropLink").strong());
@@ -138,17 +140,19 @@ impl DropLinkApp {
 
         // Primary action: Invia un file (Indigo accent card)
         let send_btn = egui::Button::new(
-            egui::RichText::new("📤   Invia un file\n")
+            egui::RichText::new("📤   Invia un file")
                 .size(16.5)
                 .strong()
                 .color(egui::Color32::WHITE),
         )
         .fill(ACCENT)
         .stroke(egui::Stroke::NONE)
-        .corner_radius(12.0)
-        .min_size(egui::vec2(ui.available_width(), 64.0));
+        .corner_radius(12.0);
 
-        if ui.add(send_btn).clicked() {
+        if ui
+            .add_sized(egui::vec2(ui.available_width(), 64.0), send_btn)
+            .clicked()
+        {
             self.reset_session();
             self.screen = Screen::Send;
         }
@@ -159,10 +163,12 @@ impl DropLinkApp {
         let recv_btn = egui::Button::new(
             egui::RichText::new("📥   Ricevi un file").size(16.5).strong(),
         )
-        .corner_radius(12.0)
-        .min_size(egui::vec2(ui.available_width(), 64.0));
+        .corner_radius(12.0);
 
-        if ui.add(recv_btn).clicked() {
+        if ui
+            .add_sized(egui::vec2(ui.available_width(), 64.0), recv_btn)
+            .clicked()
+        {
             self.reset_session();
             self.screen = Screen::Receive;
         }
@@ -786,67 +792,6 @@ impl DropLinkApp {
             self.save_cfg();
         }
     }
-}
-
-fn draw_droplink_badge(ui: &mut egui::Ui, size: f32) {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
-    let p = ui.painter_at(rect);
-    p.rect_filled(rect, size * 0.24, ACCENT);
-    let w = egui::Stroke::new(1.6, egui::Color32::WHITE);
-    let cx = rect.center().x;
-    let cy = rect.center().y;
-    let s = size / 34.0;
-
-    // Left & right mini laptops
-    p.rect_stroke(
-        egui::Rect::from_min_max(
-            egui::pos2(cx - 12.0 * s, cy - 5.5 * s),
-            egui::pos2(cx - 4.5 * s, cy + 2.5 * s),
-        ),
-        1.5 * s,
-        w,
-        egui::StrokeKind::Middle,
-    );
-    p.line_segment(
-        [
-            egui::pos2(cx - 13.5 * s, cy + 5.0 * s),
-            egui::pos2(cx - 3.5 * s, cy + 5.0 * s),
-        ],
-        w,
-    );
-    p.rect_stroke(
-        egui::Rect::from_min_max(
-            egui::pos2(cx + 4.5 * s, cy - 5.5 * s),
-            egui::pos2(cx + 12.0 * s, cy + 2.5 * s),
-        ),
-        1.5 * s,
-        w,
-        egui::StrokeKind::Middle,
-    );
-    p.line_segment(
-        [
-            egui::pos2(cx + 3.5 * s, cy + 5.0 * s),
-            egui::pos2(cx + 13.5 * s, cy + 5.0 * s),
-        ],
-        w,
-    );
-
-    // Bidirectional arrows between laptops
-    let aw = egui::Stroke::new(1.5, egui::Color32::WHITE);
-    p.line_segment(
-        [
-            egui::pos2(cx - 2.2 * s, cy - 2.5 * s),
-            egui::pos2(cx + 2.2 * s, cy - 2.5 * s),
-        ],
-        aw,
-    );
-    p.line_segment(
-        [
-            egui::pos2(cx - 2.2 * s, cy + 1.5 * s),
-            egui::pos2(cx + 2.2 * s, cy + 1.5 * s),
-        ],
-        aw,
-    );
 }
 
 fn draw_dashed_rounded_rect(

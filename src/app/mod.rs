@@ -100,6 +100,7 @@ pub struct DropLinkApp {
     tx: mpsc::Sender<UiEvent>,
     status_toast: Option<(String, Instant)>,
     stun_servers_text: String,
+    pub(super) logo_tex: egui::TextureHandle,
 }
 
 impl DropLinkApp {
@@ -115,6 +116,15 @@ impl DropLinkApp {
         let (tx, rx) = mpsc::channel();
         let diag = DiagnosticLog::default();
         diag.push("DropLink avviato");
+        let logo_img = egui::ColorImage::from_rgba_unmultiplied(
+            [128, 128],
+            include_bytes!("../../assets/droplink-icon-128.rgba"),
+        );
+        let logo_tex = cc.egui_ctx.load_texture(
+            "droplink_logo",
+            logo_img,
+            egui::TextureOptions::LINEAR,
+        );
 
         Self {
             rt,
@@ -134,6 +144,7 @@ impl DropLinkApp {
             tx,
             status_toast: None,
             stun_servers_text,
+            logo_tex,
         }
     }
 

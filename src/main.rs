@@ -13,10 +13,16 @@ fn main() {
     init_crypto();
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.is_empty() {
+        let icon = std::sync::Arc::new(egui::IconData {
+            rgba: include_bytes!("../assets/droplink-icon-128.rgba").to_vec(),
+            width: 128,
+            height: 128,
+        });
         let options = eframe::NativeOptions {
             viewport: egui::ViewportBuilder::default()
                 .with_inner_size([540.0, 620.0])
-                .with_min_inner_size([460.0, 520.0]),
+                .with_min_inner_size([540.0, 620.0])
+                .with_icon(icon),
             ..Default::default()
         };
         let _ = eframe::run_native(
