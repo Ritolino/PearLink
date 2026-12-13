@@ -16,6 +16,7 @@
 - **DEC-012 (2026-12-13) — Test reali guidati con un amico su reti diverse:** Ogni milestone Fase 0 viene pacchettizzata come `.zip` portable con istruzioni passo-passo per entrambi i peer e raccolta report.
 - **DEC-013 (2026-12-13) — Aggiunto motore `str0m` 0.26.0 (`rust-crypto`) in `spike/` (M2):** Dopo i fallimenti P2P reali con `webrtc-rs` (anche con Kaspersky disabilitato e hotspot 5G), aggiunto `str0m` con singolo `UdpSocket` di uscita, STUN Binding Request nativo, keepalive NAT ogni 10 s durante l'attesa della risposta e contatori non-IP `UDP tx/rx` nei report.
 - **DEC-014 (2026-12-13) — Attivato Piano B `quinn` (QUIC + TLS 1.3 + hole-punching UDP nativo) in `spike/`:** Dopo `rx(ok:0)` sia su `webrtc-rs` che su `str0m` mentre il probe UDP puro passava `7/7` tra le due linee Iliad, implementato `engine_quinn.rs`: STUN + UDP `PUNCH/PONG` su `pub`/`priv`, poi handover dello stesso `StdUdpSocket` a `quinn::Endpoint` con pinning SHA-256 del certificato e SAS `XX-XX-XX`.
+- **DEC-015 (2026-12-13) — Gate Fase 0 superato con `quinn` + ascolto passivo lato ricevente:** Il ricevente attende in ascolto passivo il primo `PUNCH_PING` del mittente (fino a 15 s) per evitare che pacchetti non richiesti chiudano/filtrino il varco NAT/SPI lato mittente. Validato su Internet tra due linee Iliad Fibra con `Bove.mp4` (`2.72 GB` in `44.28 s`, `62.90 MB/s` medi, RAM picco `16.39 MB`, SHA-256 `OK`). Il trasporto di produzione adotterà quindi **UDP hole-punching + `quinn` (QUIC)** al posto di WebRTC.
 
 ---
 
