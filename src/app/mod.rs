@@ -115,7 +115,7 @@ impl DropLinkApp {
         apply_theme(&cc.egui_ctx, cfg.dark_mode);
         let (tx, rx) = mpsc::channel();
         let diag = DiagnosticLog::default();
-        diag.push("DropLink avviato");
+        diag.push("DropLink started");
         let logo_img = egui::ColorImage::from_rgba_unmultiplied(
             [128, 128],
             include_bytes!("../../assets/droplink-icon-128.rgba"),
@@ -178,7 +178,7 @@ impl DropLinkApp {
         let stun_en = self.cfg.stun_enabled;
         let stun_srv = self.cfg.stun_servers.clone();
         let nick = self.cfg.nickname.clone();
-        self.diag.push("Generazione codice di connessione...");
+        self.diag.push("Generating connection code...");
 
         self.rt.spawn(async move {
             match create_offer(stun_en, &stun_srv, &nick).await {
@@ -293,7 +293,7 @@ impl DropLinkApp {
         let out_dir = self.cfg.download_dir.clone();
         let ctrl = Arc::new(TransferControl::default());
         self.control = Some(ctrl.clone());
-        self.diag.push("Generazione codice di risposta...");
+        self.diag.push("Generating response code...");
 
         self.rt.spawn(async move {
             let answer = match create_answer(&raw_offer, stun_en, &stun_srv, &nick).await {
@@ -391,13 +391,13 @@ impl DropLinkApp {
                     self.pending_offer = Some(offer);
                     self.keepalive_stop = Some(keepalive_stop);
                     self.phase = TransferPhase::WaitingPeerCode;
-                    self.toast("Codice di connessione copiato negli appunti.");
+                    self.toast("Connection code copied to clipboard.");
                 }
                 UiEvent::AnswerCodeReady(code) => {
                     copy_clipboard(&code);
                     self.answer_code_display = code;
                     self.phase = TransferPhase::WaitingPeerCode;
-                    self.toast("Codice di risposta copiato negli appunti.");
+                    self.toast("Response code copied to clipboard.");
                 }
                 UiEvent::IncomingAcceptPrompt {
                     offer,
@@ -421,8 +421,8 @@ impl DropLinkApp {
                     is_sender,
                 } => {
                     self.diag.push(&format!(
-                        "Connesso ({}), SAS {}",
-                        conn_kind.label_it(),
+                        "Connected ({}), SAS {}",
+                        conn_kind.label(),
                         sas_code
                     ));
                     self.phase = TransferPhase::Transferring {
@@ -449,14 +449,14 @@ impl DropLinkApp {
                 }
                 UiEvent::Finished { summary, is_sender } => {
                     self.diag.push(&format!(
-                        "Trasferimento completato ({:.2} MB/s)",
+                        "Transfer completed ({:.2} MB/s)",
                         summary.avg_mb_per_sec
                     ));
                     self.control = None;
                     self.phase = TransferPhase::Completed { summary, is_sender };
                 }
                 UiEvent::Error(msg) => {
-                    self.diag.push(&format!("Errore: {msg}"));
+                    self.diag.push(&format!("Error: {msg}"));
                     self.control = None;
                     if let Some(stop) = self.keepalive_stop.take() {
                         stop.store(true, Ordering::Relaxed);

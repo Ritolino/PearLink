@@ -34,21 +34,21 @@ pub struct SignalingCode {
 
 #[derive(Debug, Error)]
 pub enum SignalingError {
-    #[error("Il codice è vuoto.")]
+    #[error("Code is empty.")]
     Empty,
-    #[error("Formato del codice non riconosciuto. Assicurati di averlo copiato tutto.")]
+    #[error("Unrecognized code format. Make sure you copied the full code.")]
     UnknownPrefix,
-    #[error("Questo è un codice di risposta, non un codice di connessione.")]
+    #[error("This is a response code, not a connection code.")]
     ExpectedOfferGotAnswer,
-    #[error("Questo è un codice di connessione, non un codice di risposta.")]
+    #[error("This is a connection code, not a response code.")]
     ExpectedAnswerGotOffer,
-    #[error("Codice corrotto o troncato.")]
+    #[error("Corrupted or truncated code.")]
     Corrupted,
-    #[error("Versione del codice non supportata ({0}).")]
+    #[error("Unsupported code version ({0}).")]
     UnsupportedVersion(u8),
-    #[error("Codice scaduto (più vecchio di 30 minuti). Generane uno nuovo.")]
+    #[error("Code expired (older than 30 minutes). Generate a new one.")]
     Expired,
-    #[error("Impronta TLS nel codice non valida.")]
+    #[error("Invalid TLS fingerprint in code.")]
     InvalidFingerprint,
 }
 

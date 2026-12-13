@@ -97,7 +97,7 @@ impl DropLinkApp {
                 ui.heading(egui::RichText::new("DropLink").strong());
                 ui.label(
                     egui::RichText::new(format!(
-                        "Versione {} • P2P diretto",
+                        "Version {} • Direct P2P",
                         env!("CARGO_PKG_VERSION")
                     ))
                     .weak()
@@ -108,7 +108,7 @@ impl DropLinkApp {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let settings_active = self.screen == Screen::Settings;
                 let pill = egui::Button::new(
-                    egui::RichText::new("⚙ Impostazioni").color(if settings_active {
+                    egui::RichText::new("⚙ Settings").color(if settings_active {
                         egui::Color32::WHITE
                     } else {
                         ui.visuals().text_color()
@@ -138,9 +138,8 @@ impl DropLinkApp {
     fn render_home(&mut self, ui: &mut egui::Ui) {
         ui.add_space(6.0);
 
-        // Primary action: Invia un file (Indigo accent card)
         let send_btn = egui::Button::new(
-            egui::RichText::new("📤   Invia un file")
+            egui::RichText::new("📤   Send a file")
                 .size(16.5)
                 .strong()
                 .color(egui::Color32::WHITE),
@@ -159,9 +158,8 @@ impl DropLinkApp {
 
         ui.add_space(10.0);
 
-        // Secondary action: Ricevi un file (Elevated squircle card)
         let recv_btn = egui::Button::new(
-            egui::RichText::new("📥   Ricevi un file").size(16.5).strong(),
+            egui::RichText::new("📥   Receive a file").size(16.5).strong(),
         )
         .corner_radius(12.0);
 
@@ -175,7 +173,6 @@ impl DropLinkApp {
 
         ui.add_space(18.0);
 
-        // Dashed Drop Zone (Whisper Studio style)
         let drop_height = 148.0;
         let (rect, response) = ui.allocate_exact_size(
             egui::vec2(ui.available_width(), drop_height),
@@ -205,9 +202,9 @@ impl DropLinkApp {
         child_ui.add_space(34.0);
         child_ui.label(egui::RichText::new("📁").size(28.0));
         child_ui.add_space(4.0);
-        child_ui.label(egui::RichText::new("Trascina qui un file per inviarlo").strong());
+        child_ui.label(egui::RichText::new("Drop a file here to send").strong());
         child_ui.label(
-            egui::RichText::new("oppure clicca qui per sceglierlo dal PC")
+            egui::RichText::new("or click here to browse your PC")
                 .weak()
                 .small(),
         );
@@ -222,28 +219,27 @@ impl DropLinkApp {
 
         ui.add_space(18.0);
 
-        // Clean bottom info card
         card_frame(ui).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 ui.label(
-                    egui::RichText::new("🔒 Trasferimento 100% diretto • Zero server")
+                    egui::RichText::new("🔒 100% Direct P2P • Zero servers")
                         .small()
                         .color(SUCCESS),
                 );
             });
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new("Nome visibile:").weak().small());
+                ui.label(egui::RichText::new("Display name:").weak().small());
                 let nick_label = if self.cfg.nickname.trim().is_empty() {
-                    "Non impostato"
+                    "Not set"
                 } else {
                     self.cfg.nickname.trim()
                 };
                 ui.label(egui::RichText::new(nick_label).small().strong());
             });
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new("Cartella salvataggio:").weak().small());
+                ui.label(egui::RichText::new("Downloads folder:").weak().small());
                 ui.label(
                     egui::RichText::new(self.cfg.download_dir.display().to_string()).small(),
                 );
@@ -252,17 +248,17 @@ impl DropLinkApp {
     }
 
     fn render_send(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Invia un file");
+        ui.heading("Send a file");
         ui.add_space(8.0);
 
         match &self.phase {
             TransferPhase::Idle | TransferPhase::PreparingCode | TransferPhase::WaitingPeerCode => {
-                section_label(ui, "FILE DA INVIARE");
+                section_label(ui, "FILE TO SEND");
                 ui.add_space(4.0);
                 card_frame(ui).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
-                        if ui.button("Scegli file...").clicked() {
+                        if ui.button("Choose file...").clicked() {
                             if let Some(path) = rfd::FileDialog::new().pick_file() {
                                 self.selected_file = Some(path);
                             }
@@ -279,7 +275,7 @@ impl DropLinkApp {
                             );
                         } else {
                             ui.label(
-                                egui::RichText::new("Nessun file selezionato (puoi trascinarlo qui)")
+                                egui::RichText::new("No file selected (you can also drag & drop it here)")
                                     .weak(),
                             );
                         }
@@ -290,7 +286,7 @@ impl DropLinkApp {
 
                 if matches!(self.phase, TransferPhase::Idle) {
                     let can_start = self.selected_file.is_some();
-                    if primary_button(ui, can_start, "1. Crea codice di connessione").clicked() {
+                    if primary_button(ui, can_start, "1. Create connection code").clicked() {
                         self.start_generate_offer(ui.ctx());
                     }
                 } else if matches!(self.phase, TransferPhase::PreparingCode) {
@@ -298,11 +294,11 @@ impl DropLinkApp {
                         ui.set_width(ui.available_width());
                         ui.horizontal(|ui| {
                             ui.spinner();
-                            ui.label("Preparazione codice di connessione...");
+                            ui.label("Preparing connection code...");
                         });
                     });
                 } else if matches!(self.phase, TransferPhase::WaitingPeerCode) {
-                    section_label(ui, "1. MANDA QUESTO CODICE AL DESTINATARIO");
+                    section_label(ui, "1. SEND THIS CODE TO THE RECEIVER");
                     ui.add_space(4.0);
                     ui.add(
                         egui::TextEdit::multiline(&mut self.offer_code_display.as_str())
@@ -311,17 +307,17 @@ impl DropLinkApp {
                     );
                     ui.add_space(4.0);
                     ui.horizontal(|ui| {
-                        if ui.button("📋 Copia codice").clicked() {
+                        if ui.button("📋 Copy code").clicked() {
                             copy_clipboard(&self.offer_code_display);
-                            self.toast("Codice copiato negli appunti.");
+                            self.toast("Connection code copied to clipboard.");
                         }
-                        if ui.button("↻ Rigenera").clicked() {
+                        if ui.button("↻ Regenerate").clicked() {
                             self.start_generate_offer(ui.ctx());
                         }
                     });
 
                     ui.add_space(14.0);
-                    section_label(ui, "2. INCOLLA IL CODICE DI RISPOSTA RICEVUTO");
+                    section_label(ui, "2. PASTE THE RESPONSE CODE RECEIVED");
                     ui.add_space(4.0);
                     ui.add(
                         egui::TextEdit::multiline(&mut self.remote_code_input)
@@ -330,7 +326,7 @@ impl DropLinkApp {
                             .hint_text("DLA1-..."),
                     );
                     ui.add_space(6.0);
-                    if ui.button("📋 Incolla dagli appunti").clicked() {
+                    if ui.button("📋 Paste from clipboard").clicked() {
                         if let Some(txt) = read_clipboard() {
                             self.remote_code_input = txt.trim().to_string();
                         }
@@ -338,7 +334,7 @@ impl DropLinkApp {
                     ui.add_space(8.0);
                     let ready = !self.remote_code_input.trim().is_empty()
                         && self.selected_file.is_some();
-                    if primary_button(ui, ready, "Connetti e invia").clicked() {
+                    if primary_button(ui, ready, "Connect and send").clicked() {
                         self.start_connect_sender(ui.ctx());
                     }
                 }
@@ -348,10 +344,10 @@ impl DropLinkApp {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
                         ui.spinner();
-                        ui.label(egui::RichText::new("Connessione diretta in corso...").strong());
+                        ui.label(egui::RichText::new("Establishing direct connection...").strong());
                     });
                     ui.add_space(8.0);
-                    if ui.button("Annulla").clicked() {
+                    if ui.button("Cancel").clicked() {
                         self.reset_session();
                     }
                 });
@@ -367,12 +363,12 @@ impl DropLinkApp {
     }
 
     fn render_receive(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Ricevi un file");
+        ui.heading("Receive a file");
         ui.add_space(8.0);
 
         match &self.phase {
             TransferPhase::Idle => {
-                section_label(ui, "1. INCOLLA IL CODICE RICEVUTO DAL MITTENTE");
+                section_label(ui, "1. PASTE THE CONNECTION CODE FROM SENDER");
                 ui.add_space(4.0);
                 ui.add(
                     egui::TextEdit::multiline(&mut self.remote_code_input)
@@ -381,14 +377,14 @@ impl DropLinkApp {
                         .hint_text("DLO1-..."),
                 );
                 ui.add_space(6.0);
-                if ui.button("📋 Incolla dagli appunti").clicked() {
+                if ui.button("📋 Paste from clipboard").clicked() {
                     if let Some(txt) = read_clipboard() {
                         self.remote_code_input = txt.trim().to_string();
                     }
                 }
                 ui.add_space(10.0);
                 let ready = !self.remote_code_input.trim().is_empty();
-                if primary_button(ui, ready, "Genera codice di risposta").clicked() {
+                if primary_button(ui, ready, "Generate response code").clicked() {
                     self.start_generate_answer(ui.ctx());
                 }
             }
@@ -397,12 +393,12 @@ impl DropLinkApp {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
                         ui.spinner();
-                        ui.label("Preparazione codice di risposta...");
+                        ui.label("Preparing response code...");
                     });
                 });
             }
             TransferPhase::WaitingPeerCode => {
-                section_label(ui, "2. MANDA QUESTO CODICE DI RISPOSTA AL MITTENTE");
+                section_label(ui, "2. SEND THIS RESPONSE CODE TO THE SENDER");
                 ui.add_space(4.0);
                 ui.add(
                     egui::TextEdit::multiline(&mut self.answer_code_display.as_str())
@@ -411,15 +407,15 @@ impl DropLinkApp {
                 );
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    if ui.button("📋 Copia risposta").clicked() {
+                    if ui.button("📋 Copy response").clicked() {
                         copy_clipboard(&self.answer_code_display);
-                        self.toast("Codice di risposta copiato negli appunti.");
+                        self.toast("Response code copied to clipboard.");
                     }
                     ui.spinner();
-                    ui.label("In attesa che il mittente avvii la connessione...");
+                    ui.label("Waiting for sender to connect...");
                 });
                 ui.add_space(10.0);
-                if ui.button("Annulla").clicked() {
+                if ui.button("Cancel").clicked() {
                     self.reset_session();
                 }
             }
@@ -428,7 +424,7 @@ impl DropLinkApp {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
                         ui.spinner();
-                        ui.label("Connessione diretta in corso...");
+                        ui.label("Establishing direct connection...");
                     });
                 });
             }
@@ -440,22 +436,22 @@ impl DropLinkApp {
             } => {
                 let offer = offer.clone();
                 let sas_code = sas_code.clone();
-                let conn_label = conn_kind.label_it().to_string();
+                let conn_label = conn_kind.label().to_string();
                 let decision_tx = decision_tx.clone();
 
                 card_frame(ui).show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.label(egui::RichText::new("File in arrivo").strong().size(17.0));
+                    ui.label(egui::RichText::new("Incoming file").strong().size(17.0));
                     ui.add_space(6.0);
-                    ui.label(format!("Nome: {}", offer.sanitized_name));
-                    ui.label(format!("Dimensione: {}", format_bytes(offer.size)));
+                    ui.label(format!("Name: {}", offer.sanitized_name));
+                    ui.label(format!("Size: {}", format_bytes(offer.size)));
                     if !offer.peer_nickname.trim().is_empty() {
-                        ui.label(format!("Da: {}", offer.peer_nickname));
+                        ui.label(format!("From: {}", offer.peer_nickname));
                     }
                     if let Some(offset) = offer.resumable_offset {
                         ui.label(
                             egui::RichText::new(format!(
-                                "Ripresa automatica disponibile da {}",
+                                "Auto-resume available from {}",
                                 format_bytes(offset)
                             ))
                             .color(ACCENT)
@@ -463,21 +459,21 @@ impl DropLinkApp {
                         );
                     }
                     ui.add_space(6.0);
-                    ui.label(format!("Connessione: {conn_label}"));
+                    ui.label(format!("Connection: {conn_label}"));
                     ui.label(
-                        egui::RichText::new(format!("Codice verifica (SAS): {sas_code}"))
+                        egui::RichText::new(format!("Verification code (SAS): {sas_code}"))
                             .strong()
                             .color(SUCCESS),
                     );
                     ui.add_space(12.0);
-                    if primary_button(ui, true, "✓ Accetta e salva").clicked() {
+                    if primary_button(ui, true, "✓ Accept & Save").clicked() {
                         let _ = decision_tx.send(true);
                     }
                     ui.add_space(6.0);
                     if ui
                         .add_sized(
                             egui::vec2(ui.available_width(), 34.0),
-                            egui::Button::new("✕ Rifiuta"),
+                            egui::Button::new("✕ Decline"),
                         )
                         .clicked()
                     {
@@ -512,7 +508,7 @@ impl DropLinkApp {
         let file_name = file_name.clone();
         let peer_nick = peer_nick.clone();
         let sas_code = sas_code.clone();
-        let conn_label = conn_kind.label_it().to_string();
+        let conn_label = conn_kind.label().to_string();
         let done = *done;
         let total = *total;
         let elapsed = started_at.elapsed().as_secs_f64().max(0.001);
@@ -532,11 +528,7 @@ impl DropLinkApp {
 
         card_frame(ui).show(ui, |ui| {
             ui.set_width(ui.available_width());
-            let dir_label = if is_sender {
-                "Invio in corso"
-            } else {
-                "Ricezione in corso"
-            };
+            let dir_label = if is_sender { "Sending" } else { "Receiving" };
             ui.label(egui::RichText::new(dir_label).strong().size(17.0));
             ui.add_space(4.0);
             ui.label(egui::RichText::new(&file_name).strong());
@@ -544,7 +536,7 @@ impl DropLinkApp {
                 ui.label(format!("Peer: {peer_nick}"));
             }
             ui.label(
-                egui::RichText::new(format!("Connessione: {conn_label}  •  SAS: {sas_code}"))
+                egui::RichText::new(format!("Connection: {conn_label}  •  SAS: {sas_code}"))
                     .small()
                     .weak(),
             );
@@ -571,13 +563,13 @@ impl DropLinkApp {
                 let paused = ctrl.is_paused();
                 ui.horizontal(|ui| {
                     if paused {
-                        if ui.button("▶ Riprendi").clicked() {
+                        if ui.button("▶ Resume").clicked() {
                             ctrl.resume();
                         }
-                    } else if ui.button("⏸ Pausa").clicked() {
+                    } else if ui.button("⏸ Pause").clicked() {
                         ctrl.pause();
                     }
-                    if ui.button("✕ Annulla").clicked() {
+                    if ui.button("✕ Cancel").clicked() {
                         ctrl.cancel();
                     }
                 });
@@ -595,9 +587,9 @@ impl DropLinkApp {
         card_frame(ui).show(ui, |ui| {
             ui.set_width(ui.available_width());
             let title = if is_sender {
-                "✓ Invio completato"
+                "✓ Transfer sent"
             } else {
-                "✓ Ricezione completata e verificata (SHA-256)"
+                "✓ Received & verified (SHA-256)"
             };
             ui.label(
                 egui::RichText::new(title)
@@ -607,19 +599,19 @@ impl DropLinkApp {
             );
             ui.add_space(6.0);
             ui.label(format!(
-                "Dimensione: {}  •  Durata: {:.2} s  •  Media: {:.2} MB/s",
+                "Size: {}  •  Duration: {:.2} s  •  Avg: {:.2} MB/s",
                 format_bytes(summary.bytes_transferred),
                 summary.duration_secs,
                 summary.avg_mb_per_sec
             ));
             if summary.resumed_from > 0 {
                 ui.label(format!(
-                    "Ripreso da: {}",
+                    "Resumed from: {}",
                     format_bytes(summary.resumed_from)
                 ));
             }
             if let Some(path) = &summary.saved_path {
-                ui.label(format!("Salvato in: {}", path.display()));
+                ui.label(format!("Saved to: {}", path.display()));
             }
             ui.label(
                 egui::RichText::new(format!("SHA-256: {}", summary.sha256_hex))
@@ -628,12 +620,12 @@ impl DropLinkApp {
             );
             ui.add_space(12.0);
             if let Some(path) = &summary.saved_path {
-                if ui.button("📂 Apri cartella").clicked() {
+                if ui.button("📂 Open folder").clicked() {
                     open_folder(path);
                 }
                 ui.add_space(6.0);
             }
-            if primary_button(ui, true, "Nuovo trasferimento").clicked() {
+            if primary_button(ui, true, "New transfer").clicked() {
                 self.reset_session();
                 self.screen = Screen::Home;
             }
@@ -644,41 +636,41 @@ impl DropLinkApp {
         card_frame(ui).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(
-                egui::RichText::new("Trasferimento non completato")
+                egui::RichText::new("Transfer failed")
                     .strong()
                     .size(16.0),
             );
             ui.add_space(4.0);
             ui.label(err);
             ui.add_space(12.0);
-            if primary_button(ui, true, "Torna indietro").clicked() {
+            if primary_button(ui, true, "Go back").clicked() {
                 self.reset_session();
             }
         });
     }
 
     fn render_settings(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Impostazioni");
+        ui.heading("Settings");
         ui.add_space(10.0);
 
         let mut changed = false;
 
-        section_label(ui, "PROFILO E DESTINAZIONE");
+        section_label(ui, "PROFILE & DESTINATION");
         ui.add_space(4.0);
         card_frame(ui).show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label("Nickname locale (opzionale):");
+            ui.label("Local nickname (optional):");
             if ui.text_edit_singleline(&mut self.cfg.nickname).changed() {
                 changed = true;
             }
 
             ui.add_space(8.0);
-            ui.label("Cartella download predefinita:");
+            ui.label("Default downloads folder:");
             ui.horizontal(|ui| {
                 ui.label(
                     egui::RichText::new(self.cfg.download_dir.display().to_string()).small(),
                 );
-                if ui.button("Cambia...").clicked() {
+                if ui.button("Change...").clicked() {
                     if let Some(dir) = rfd::FileDialog::new()
                         .set_directory(&self.cfg.download_dir)
                         .pick_folder()
@@ -691,9 +683,8 @@ impl DropLinkApp {
         });
 
         ui.add_space(12.0);
-        section_label(ui, "TEMA INTERFACCIA");
+        section_label(ui, "THEME");
         ui.add_space(4.0);
-        // Segmented squircle pill (Whisper Studio style)
         egui::Frame::NONE
             .fill(ui.visuals().extreme_bg_color)
             .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
@@ -702,9 +693,9 @@ impl DropLinkApp {
             .show(ui, |ui| {
                 ui.columns(3, |cols| {
                     let opts = [
-                        ("Sistema", None),
-                        ("Chiaro", Some(false)),
-                        ("Scuro", Some(true)),
+                        ("System", None),
+                        ("Light", Some(false)),
+                        ("Dark", Some(true)),
                     ];
                     for (idx, (label, val)) in opts.iter().enumerate() {
                         let active = self.cfg.dark_mode == *val;
@@ -733,21 +724,21 @@ impl DropLinkApp {
             });
 
         ui.add_space(12.0);
-        section_label(ui, "RETE E DIAGNOSTICA");
+        section_label(ui, "NETWORK & DIAGNOSTICS");
         ui.add_space(4.0);
         card_frame(ui).show(ui, |ui| {
             ui.set_width(ui.available_width());
             if ui
                 .checkbox(
                     &mut self.cfg.stun_enabled,
-                    "Abilita STUN pubblico per connessioni Internet dirette",
+                    "Enable public STUN for direct Internet connections",
                 )
                 .changed()
             {
                 changed = true;
             }
             ui.label(
-                egui::RichText::new("Server STUN (separati da virgola):")
+                egui::RichText::new("STUN servers (comma-separated):")
                     .small()
                     .weak(),
             );
@@ -769,20 +760,20 @@ impl DropLinkApp {
 
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                if ui.button("Esporta log diagnostica (senza IP)").clicked() {
+                if ui.button("Export redacted diagnostics log").clicked() {
                     if let Some(path) = rfd::FileDialog::new()
-                        .set_file_name("droplink-diagnostica.txt")
+                        .set_file_name("droplink-diagnostics.txt")
                         .save_file()
                     {
                         let content = self.diag.export_text();
                         if std::fs::write(&path, content).is_ok() {
-                            self.toast("Log diagnostica salvato.");
+                            self.toast("Diagnostics log saved.");
                         }
                     }
                 }
             });
             ui.label(
-                egui::RichText::new(format!("Dati app: {}", self.data_dir.display()))
+                egui::RichText::new(format!("App data: {}", self.data_dir.display()))
                     .small()
                     .weak(),
             );
@@ -808,7 +799,6 @@ fn draw_dashed_rounded_rect(
     let top = rect.top() + radius;
     let bottom = rect.bottom() - radius;
 
-    // Top & bottom horizontal dashed segments
     let mut x = left;
     while x < right {
         let x2 = (x + dash).min(right);
@@ -820,7 +810,6 @@ fn draw_dashed_rounded_rect(
         x += dash + gap;
     }
 
-    // Left & right vertical dashed segments
     let mut y = top;
     while y < bottom {
         let y2 = (y + dash).min(bottom);
@@ -832,7 +821,6 @@ fn draw_dashed_rounded_rect(
         y += dash + gap;
     }
 
-    // Corner arcs
     let corners = [
         (egui::pos2(left, top), std::f32::consts::PI, std::f32::consts::FRAC_PI_2 * 3.0),
         (egui::pos2(right, top), std::f32::consts::FRAC_PI_2 * 3.0, std::f32::consts::TAU),

@@ -38,7 +38,7 @@ fn main() {
         .build()
         .expect("tokio runtime");
     if let Err(err) = rt.block_on(run(&args)) {
-        eprintln!("Errore: {}", redact_sensitive(&err));
+        eprintln!("Error: {}", redact_sensitive(&err));
         std::process::exit(1);
     }
 }
@@ -49,13 +49,13 @@ async fn run(args: &[String]) -> Result<(), String> {
 
     match args[0].as_str() {
         "send" => {
-            let file = PathBuf::from(args.get(1).ok_or("Specifica un file da inviare")?);
+            let file = PathBuf::from(args.get(1).ok_or("Specify a file to send")?);
             let offer = create_offer(cfg.stun_enabled, &cfg.stun_servers, &cfg.nickname)
                 .await
                 .map_err(|e| e.to_string())?;
             let keep = offer.start_nat_keepalive();
-            println!("Codice di connessione:\n{}", offer.offer_code);
-            println!("Incolla il codice di risposta e premi Invio:");
+            println!("Connection code:\n{}", offer.offer_code);
+            println!("Paste the response code and press Enter:");
             let mut ans = String::new();
             std::io::stdin().read_line(&mut ans).map_err(|e| e.to_string())?;
             keep.store(true, Ordering::Relaxed);
@@ -65,8 +65,8 @@ async fn run(args: &[String]) -> Result<(), String> {
                 .await
                 .map_err(|e| e.to_string())?;
             println!(
-                "Connesso ({}) — Codice verifica: {}",
-                link.connection_kind.label_it(),
+                "Connected ({}) — Verification code: {}",
+                link.connection_kind.label(),
                 link.sas_code
             );
             let summary = send_file(
@@ -80,24 +80,24 @@ async fn run(args: &[String]) -> Result<(), String> {
             .map_err(|e| e.to_string())?;
             link.close().await;
             println!(
-                "Inviato in {:.2} s ({:.2} MB/s) — SHA-256 OK",
+                "Sent in {:.2} s ({:.2} MB/s) — SHA-256 OK",
                 summary.duration_secs, summary.avg_mb_per_sec
             );
             Ok(())
         }
         "recv" => {
-            println!("Incolla il codice di connessione e premi Invio:");
+            println!("Paste the connection code and press Enter:");
             let mut off = String::new();
             std::io::stdin().read_line(&mut off).map_err(|e| e.to_string())?;
             let answer = create_answer(&off, cfg.stun_enabled, &cfg.stun_servers, &cfg.nickname)
                 .await
                 .map_err(|e| e.to_string())?;
-            println!("Codice di risposta:\n{}", answer.answer_code);
+            println!("Response code:\n{}", answer.answer_code);
 
             let mut link = answer.wait_connected().await.map_err(|e| e.to_string())?;
             println!(
-                "Connesso ({}) — Codice verifica: {}",
-                link.connection_kind.label_it(),
+                "Connected ({}) — Verification code: {}",
+                link.connection_kind.label(),
                 link.sas_code
             );
             let summary = receive_file(&mut link, &cfg.download_dir, |_| true, |_, _| {})
@@ -105,11 +105,11 @@ async fn run(args: &[String]) -> Result<(), String> {
                 .map_err(|e| e.to_string())?;
             link.close().await;
             println!(
-                "Ricevuto in {:.2} s ({:.2} MB/s) — SHA-256 OK",
+                "Received in {:.2} s ({:.2} MB/s) — SHA-256 OK",
                 summary.duration_secs, summary.avg_mb_per_sec
             );
             Ok(())
         }
-        _ => Err("Comando sconosciuto. Usa 'send <file>' oppure 'recv'.".to_string()),
+        _ => Err("Unknown command. Use 'send <file>' or 'recv'.".to_string()),
     }
 }

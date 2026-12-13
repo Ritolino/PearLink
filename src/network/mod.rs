@@ -27,25 +27,25 @@ pub enum ConnectionKind {
 }
 
 impl ConnectionKind {
-    pub fn label_it(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::LocalNetwork => "LAN (stessa rete)",
-            Self::DirectInternet => "Internet diretta",
+            Self::LocalNetwork => "LAN (same network)",
+            Self::DirectInternet => "Direct Internet",
         }
     }
 }
 
 #[derive(Debug, Error)]
 pub enum NetworkError {
-    #[error("Errore di rete: {0}")]
+    #[error("Network error: {0}")]
     Io(#[from] std::io::Error),
-    #[error("Codice non valido: {0}")]
+    #[error("Invalid code: {0}")]
     Signaling(#[from] SignalingError),
-    #[error("Impossibile stabilire una connessione diretta con questa rete. Prova un'altra rete o verifica le impostazioni del firewall.")]
+    #[error("Unable to establish a direct connection on this network. Try another network or check your firewall settings.")]
     DirectConnectFailed,
-    #[error("Handshake cifrato QUIC fallito.")]
+    #[error("Encrypted QUIC handshake failed.")]
     HandshakeFailed,
-    #[error("Errore interno TLS.")]
+    #[error("Internal TLS setup error.")]
     TlsSetup,
 }
 

@@ -63,21 +63,21 @@ const MANIFEST_SYNC_INTERVAL_CHUNKS: u64 = 32;
 
 #[derive(Debug, Error)]
 pub enum TransferError {
-    #[error("Errore I/O su file: {0}")]
+    #[error("File I/O error: {0}")]
     Io(#[from] std::io::Error),
-    #[error("Errore di trasporto: {0}")]
+    #[error("Transport error: {0}")]
     Transport(String),
-    #[error("Messaggio di protocollo non valido.")]
+    #[error("Invalid protocol message.")]
     InvalidProtocol,
-    #[error("Trasferimento rifiutato dal destinatario.")]
+    #[error("Transfer declined by receiver.")]
     Rejected,
-    #[error("Spazio su disco insufficiente (richiesti {required} byte, disponibili {available} byte).")]
+    #[error("Insufficient disk space (required {required} bytes, available {available} bytes).")]
     InsufficientSpace { required: u64, available: u64 },
-    #[error("Verifica integrità SHA-256 fallita; il file parziale resta in {0}")]
+    #[error("SHA-256 integrity check failed; partial file kept at {0}")]
     IntegrityMismatch(PathBuf),
-    #[error("Sequenza o dimensione del blocco ricevuta non valida.")]
+    #[error("Invalid chunk sequence or size received.")]
     InvalidChunkSequence,
-    #[error("Trasferimento annullato.")]
+    #[error("Transfer cancelled.")]
     Cancelled,
 }
 
@@ -603,7 +603,7 @@ where
                     let _ = save_manifest(&mpath, &manifest);
                 }
                 return Err(TransferError::Transport(
-                    "Connessione interrotta prima della fine del file".to_string(),
+                    "Connection interrupted before end of file".to_string(),
                 ));
             }
         }
