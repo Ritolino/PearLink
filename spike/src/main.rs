@@ -4,6 +4,7 @@ mod engine_wrs;
 mod report;
 mod sanitize;
 mod transfer;
+mod udp_probe;
 
 use anyhow::{bail, Context, Result};
 use std::io::{self, Write};
@@ -101,21 +102,31 @@ async fn run_interactive() -> Result<()> {
     println!("================================================");
     println!("1) Invia");
     println!("2) Ricevi");
+    println!("3) Test rete UDP puro (diagnostica veloce)");
 
     let choice = loop {
-        let s = read_line_trimmed("Scegli (1 o 2): ")?;
+        let s = read_line_trimmed("Scegli (1, 2 o 3): ")?;
         match s.as_str() {
             "1" => break 1,
             "2" => break 2,
-            _ => println!("Scrivi 1 per inviare oppure 2 per ricevere."),
+            "3" => break 3,
+            _ => println!("Scrivi 1 per inviare, 2 per ricevere oppure 3 per il test rete."),
         }
     };
 
     let base_dir = exe_dir();
     if choice == 1 {
         interactive_send(&base_dir).await
-    } else {
+    } else if choice == 2 {
         interactive_recv(&base_dir).await
+    } else {
+        udp_probe::run_interactive_probe(
+            &base_dir,
+            copy_to_clipboard,
+            read_from_clipboard,
+            read_line_trimmed,
+        )
+        .await
     }
 }
 

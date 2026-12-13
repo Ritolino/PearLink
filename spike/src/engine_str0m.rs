@@ -64,13 +64,13 @@ pub struct Str0mAnswerWaiter {
     pub ice_gather_secs: f64,
 }
 
-fn find_outbound_local_ip() -> Result<IpAddr> {
+pub(crate) fn find_outbound_local_ip() -> Result<IpAddr> {
     let probe = StdUdpSocket::bind("0.0.0.0:0")?;
     probe.connect("1.1.1.1:80")?;
     Ok(probe.local_addr()?.ip())
 }
 
-fn build_stun_binding_request(tx_id: [u8; 12]) -> [u8; 20] {
+pub(crate) fn build_stun_binding_request(tx_id: [u8; 12]) -> [u8; 20] {
     let mut pkt = [0u8; 20];
     pkt[0..2].copy_from_slice(&0x0001u16.to_be_bytes()); // Binding Request
     pkt[2..4].copy_from_slice(&0x0000u16.to_be_bytes()); // Length 0
@@ -79,7 +79,7 @@ fn build_stun_binding_request(tx_id: [u8; 12]) -> [u8; 20] {
     pkt
 }
 
-fn parse_stun_binding_response(buf: &[u8], expected_tx: &[u8; 12]) -> Option<SocketAddr> {
+pub(crate) fn parse_stun_binding_response(buf: &[u8], expected_tx: &[u8; 12]) -> Option<SocketAddr> {
     if buf.len() < 20 {
         return None;
     }

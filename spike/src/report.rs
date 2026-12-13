@@ -102,7 +102,7 @@ pub fn process_metrics() -> (f64, f64) {
     (peak_mb, cpu_secs)
 }
 
-fn format_utc_timestamp() -> String {
+pub(crate) fn format_utc_timestamp() -> String {
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
