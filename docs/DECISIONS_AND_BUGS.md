@@ -11,6 +11,9 @@
 - **DEC-007 (2026-12-13) — Licenza doppia `MIT OR Apache-2.0`:** Adottata la doppia licenza standard dell'ecosistema Rust.
 - **DEC-008 (2026-12-13) — UI `egui`/`eframe` con preferenza `glow`:** Preferire inizialmente il backend `glow` rispetto a `wgpu` per contenere RAM a riposo (<= 60 MB) e dimensione binario (<= 15 MB); scelta da confermare su prototipo reale.
 - **DEC-009 (2026-12-13) — Zero telemetria, zero auto-update, zero background:** Nessun traffico di rete fuori dalle sessioni attive dell'utente (salvo richieste STUN verso l'endpoint configurato durante la connessione).
+- **DEC-010 (2026-12-13) — Spike Fase 0 isolato in `spike/` (`webrtc` 0.21.3):** Crate usa-e-getta separato da `src/`. Console interattiva in italiano semplice, appunti via `arboard`, codice spike temporaneo (`DLO1-`/`DLA1-`, JSON + deflate + Base64URL), STUN Google/Cloudflare **solo per lo spike** (policy da verificare prima della v1.0), report diagnostici senza IP.
+- **DEC-011 (2026-12-13) — CRT statica su Windows (`+crt-static`):** Lo spike compila con runtime MSVC statico per evitare che l'amico/utente debba installare il VC++ Redistributable.
+- **DEC-012 (2026-12-13) — Test reali guidati con un amico su reti diverse:** Ogni milestone Fase 0 viene pacchettizzata come `.zip` portable con istruzioni passo-passo per entrambi i peer e raccolta report.
 
 ---
 
@@ -25,4 +28,4 @@
 ---
 
 ## Bug
-*(Nessun bug aperto — fase pre-codice.)*
+- **BUG-001 (2026-12-13, spike `webrtc 0.21.3`):** `get_stats()` non popola la coppia di candidati selezionata su connessione DataChannel completata (`Tipo coppia selezionata: Sconosciuta` nel report). Non bloccante per lo spike; i candidati locali/remoti per tipo (`host`/`srflx`/`relay`) sono comunque conteggiati correttamente dall'SDP.
