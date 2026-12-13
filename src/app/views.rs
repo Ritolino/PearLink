@@ -2,9 +2,9 @@ use super::{apply_theme, copy_clipboard, read_clipboard, DropLinkApp, Screen, Tr
 use eframe::egui;
 use std::path::Path;
 
-const ACCENT: egui::Color32 = egui::Color32::from_rgb(108, 117, 245);
+const ACCENT: egui::Color32 = egui::Color32::from_rgb(10, 92, 232);
 fn accent_soft() -> egui::Color32 {
-    egui::Color32::from_rgba_unmultiplied(108, 117, 245, 34)
+    egui::Color32::from_rgba_unmultiplied(10, 92, 232, 34)
 }
 const SUCCESS: egui::Color32 = egui::Color32::from_rgb(52, 199, 89);
 
@@ -88,6 +88,8 @@ impl DropLinkApp {
                 ui.add_space(6.0);
             }
 
+            draw_droplink_badge(ui, 34.0);
+            ui.add_space(4.0);
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
                 ui.heading(egui::RichText::new("DropLink").strong());
@@ -784,6 +786,67 @@ impl DropLinkApp {
             self.save_cfg();
         }
     }
+}
+
+fn draw_droplink_badge(ui: &mut egui::Ui, size: f32) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
+    let p = ui.painter_at(rect);
+    p.rect_filled(rect, size * 0.24, ACCENT);
+    let w = egui::Stroke::new(1.6, egui::Color32::WHITE);
+    let cx = rect.center().x;
+    let cy = rect.center().y;
+    let s = size / 34.0;
+
+    // Left & right mini laptops
+    p.rect_stroke(
+        egui::Rect::from_min_max(
+            egui::pos2(cx - 12.0 * s, cy - 5.5 * s),
+            egui::pos2(cx - 4.5 * s, cy + 2.5 * s),
+        ),
+        1.5 * s,
+        w,
+        egui::StrokeKind::Middle,
+    );
+    p.line_segment(
+        [
+            egui::pos2(cx - 13.5 * s, cy + 5.0 * s),
+            egui::pos2(cx - 3.5 * s, cy + 5.0 * s),
+        ],
+        w,
+    );
+    p.rect_stroke(
+        egui::Rect::from_min_max(
+            egui::pos2(cx + 4.5 * s, cy - 5.5 * s),
+            egui::pos2(cx + 12.0 * s, cy + 2.5 * s),
+        ),
+        1.5 * s,
+        w,
+        egui::StrokeKind::Middle,
+    );
+    p.line_segment(
+        [
+            egui::pos2(cx + 3.5 * s, cy + 5.0 * s),
+            egui::pos2(cx + 13.5 * s, cy + 5.0 * s),
+        ],
+        w,
+    );
+
+    // Bidirectional arrows between laptops
+    let aw = egui::Stroke::new(1.5, egui::Color32::WHITE);
+    p.line_segment(
+        [
+            egui::pos2(cx - 2.2 * s, cy - 2.5 * s),
+            egui::pos2(cx + 2.2 * s, cy - 2.5 * s),
+        ],
+        aw,
+    );
+    p.line_segment(
+        [
+            egui::pos2(cx - 2.2 * s, cy + 1.5 * s),
+            egui::pos2(cx + 2.2 * s, cy + 1.5 * s),
+        ],
+        aw,
+    );
 }
 
 fn draw_dashed_rounded_rect(

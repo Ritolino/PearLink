@@ -479,7 +479,9 @@ impl eframe::App for DropLinkApp {
             }
         }
 
-        egui::CentralPanel::default().show(ui, |ui| {
+        let panel_frame = egui::Frame::central_panel(ui.style())
+            .inner_margin(egui::Margin::same(22));
+        egui::CentralPanel::default().frame(panel_frame).show(ui, |ui| {
             self.render_root(ui);
         });
     }
@@ -493,7 +495,7 @@ pub fn apply_theme(ctx: &egui::Context, dark_mode: Option<bool>) {
         let surface = egui::Color32::from_rgb(28, 28, 36);
         let surface_hover = egui::Color32::from_rgb(38, 38, 49);
         let border = egui::Color32::from_rgb(46, 46, 58);
-        let accent = egui::Color32::from_rgb(108, 117, 245);
+        let accent = egui::Color32::from_rgb(10, 92, 232);
 
         v.panel_fill = bg;
         v.window_fill = bg;
@@ -531,7 +533,7 @@ pub fn apply_theme(ctx: &egui::Context, dark_mode: Option<bool>) {
         let bg = egui::Color32::from_rgb(245, 245, 247);
         let surface = egui::Color32::WHITE;
         let border = egui::Color32::from_rgb(220, 220, 228);
-        let accent = egui::Color32::from_rgb(94, 104, 232);
+        let accent = egui::Color32::from_rgb(0, 82, 224);
 
         v.panel_fill = bg;
         v.window_fill = bg;
