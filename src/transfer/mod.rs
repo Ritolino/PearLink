@@ -9,10 +9,50 @@ use sha2::{Digest, Sha256};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use thiserror::Error;
 use tokio::fs::{File, OpenOptions};
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt, BufWriter};
+use tokio::sync::Notify;
+
+#[derive(Debug, Default)]
+pub struct TransferControl {
+    paused: AtomicBool,
+    cancelled: AtomicBool,
+    notify: Notify,
+}
+
+impl TransferControl {
+    pub fn pause(&self) {
+        self.paused.store(true, Ordering::SeqCst);
+    }
+
+    pub fn resume(&self) {
+        self.paused.store(false, Ordering::SeqCst);
+        self.notify.notify_waiters();
+    }
+
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::SeqCst);
+        self.paused.store(false, Ordering::SeqCst);
+        self.notify.notify_waiters();
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.paused.load(Ordering::SeqCst)
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::SeqCst)
+    }
+
+    pub async fn wait_if_paused(&self) {
+        while self.is_paused() && !self.is_cancelled() {
+            self.notify.notified().await;
+        }
+    }
+}
 
 pub const PROTOCOL_VERSION: u8 = 1;
 pub const FRAME_CONTROL: u8 = 0x01;
@@ -37,6 +77,8 @@ pub enum TransferError {
     IntegrityMismatch(PathBuf),
     #[error("Sequenza o dimensione del blocco ricevuta non valida.")]
     InvalidChunkSequence,
+    #[error("Trasferimento annullato.")]
+    Cancelled,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -196,6 +238,22 @@ pub async fn send_file<L, P>(
     path: &Path,
     chunk_size: usize,
     nickname: &str,
+    on_progress: P,
+) -> Result<TransferSummary, TransferError>
+where
+    L: TransportLink,
+    P: FnMut(u64, u64),
+{
+    let ctrl = TransferControl::default();
+    send_file_with_control(link, path, chunk_size, nickname, &ctrl, on_progress).await
+}
+
+pub async fn send_file_with_control<L, P>(
+    link: &mut L,
+    path: &Path,
+    chunk_size: usize,
+    nickname: &str,
+    ctrl: &TransferControl,
     mut on_progress: P,
 ) -> Result<TransferSummary, TransferError>
 where
@@ -277,6 +335,13 @@ where
     let start = Instant::now();
 
     loop {
+        if ctrl.is_cancelled() {
+            return Err(TransferError::Cancelled);
+        }
+        ctrl.wait_if_paused().await;
+        if ctrl.is_cancelled() {
+            return Err(TransferError::Cancelled);
+        }
         let n = file.read(&mut read_buf).await?;
         if n == 0 {
             break;
@@ -327,6 +392,22 @@ where
 pub async fn receive_file<L, A, P>(
     link: &mut L,
     out_dir: &Path,
+    accept_cb: A,
+    on_progress: P,
+) -> Result<TransferSummary, TransferError>
+where
+    L: TransportLink,
+    A: FnOnce(&IncomingOffer) -> bool,
+    P: FnMut(u64, u64),
+{
+    let ctrl = TransferControl::default();
+    receive_file_with_control(link, out_dir, &ctrl, accept_cb, on_progress).await
+}
+
+pub async fn receive_file_with_control<L, A, P>(
+    link: &mut L,
+    out_dir: &Path,
+    ctrl: &TransferControl,
     accept_cb: A,
     mut on_progress: P,
 ) -> Result<TransferSummary, TransferError>
@@ -468,6 +549,14 @@ where
     let expected_sha: String;
 
     loop {
+        if ctrl.is_cancelled() {
+            let _ = writer.flush().await;
+            if !manifest.quick_sig.is_empty() {
+                manifest.chunks_done = expected_index;
+                let _ = save_manifest(&mpath, &manifest);
+            }
+            return Err(TransferError::Cancelled);
+        }
         match link.recv_frame().await? {
             Some((FRAME_CHUNK, frame)) => {
                 let (tid, idx, off, payload) = decode_chunk_frame(&frame)?;

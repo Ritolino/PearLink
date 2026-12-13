@@ -1,3 +1,35 @@
+use std::sync::{Arc, Mutex};
+
+#[derive(Debug, Clone, Default)]
+pub struct DiagnosticLog {
+    entries: Arc<Mutex<Vec<String>>>,
+}
+
+impl DiagnosticLog {
+    pub fn push(&self, msg: &str) {
+        let safe = redact_sensitive(msg);
+        if let Ok(mut guard) = self.entries.lock() {
+            if guard.len() >= 200 {
+                guard.remove(0);
+            }
+            guard.push(safe);
+        }
+    }
+
+    pub fn export_text(&self) -> String {
+        let header = format!(
+            "DropLink v{} — Diagnostica (IP e codici oscurati)\n--------------------------------------------------\n",
+            env!("CARGO_PKG_VERSION")
+        );
+        let body = self
+            .entries
+            .lock()
+            .map(|g| g.join("\n"))
+            .unwrap_or_default();
+        format!("{header}{body}\n")
+    }
+}
+
 /// Redacts IPv4 literals and full DropLink signaling codes from diagnostic strings
 /// so ordinary logs never expose network addresses or invite tokens.
 pub fn redact_sensitive(input: &str) -> String {

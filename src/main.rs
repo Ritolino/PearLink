@@ -1,23 +1,37 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use droplink::app::DropLinkApp;
 use droplink::config::{load_or_default, resolve_data_dir};
 use droplink::diagnostics::redact_sensitive;
 use droplink::network::{create_answer, create_offer, init_crypto};
 use droplink::transfer::{receive_file, send_file};
+use eframe::egui;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 
-#[tokio::main]
-async fn main() {
+fn main() {
     init_crypto();
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.is_empty() {
-        println!(
-            "DropLink v{} — Core Fase 1 pronto (GUI in Fase 3).\nUso CLI di collaudo: droplink send <file> | droplink recv",
-            env!("CARGO_PKG_VERSION")
+        let options = eframe::NativeOptions {
+            viewport: egui::ViewportBuilder::default()
+                .with_inner_size([540.0, 620.0])
+                .with_min_inner_size([460.0, 520.0]),
+            ..Default::default()
+        };
+        let _ = eframe::run_native(
+            "DropLink",
+            options,
+            Box::new(|cc| Ok(Box::new(DropLinkApp::new(cc)))),
         );
         return;
     }
 
-    if let Err(err) = run(&args).await {
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .expect("tokio runtime");
+    if let Err(err) = rt.block_on(run(&args)) {
         eprintln!("Errore: {}", redact_sensitive(&err));
         std::process::exit(1);
     }

@@ -15,3 +15,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Phase 0 Plan B `quinn` (`0.11.12`, QUIC + TLS 1.3 cert pinning) over native UDP hole-punching in `spike/src/engine_quinn.rs`.
 - Phase 1 core engine in `src/` (`config`, `diagnostics`, `signaling`, `storage`, `transfer` binary protocol `DLT1`, `network` QUIC/`quinn`), CRT static build, and 10 unit/integration tests.
 - Phase 2 transfer resume support in `src/storage/manifest.rs` and `src/transfer/mod.rs` (`.part.manifest`, `quick_sig`, prefix SHA-256 verification, and 2 automated resume tests).
+- Phase 3 desktop GUI in `src/app/` (`egui`/`eframe 0.38.0` `glow` backend, `rfd`, `arboard`) with Send/Receive flows, drag & drop, SAS verification, Pause/Resume/Cancel controls, Light/Dark/System theme, and redacted diagnostics export.

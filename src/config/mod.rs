@@ -17,6 +17,8 @@ pub struct AppConfig {
     pub stun_enabled: bool,
     pub stun_servers: Vec<String>,
     pub chunk_size: usize,
+    #[serde(default)]
+    pub dark_mode: Option<bool>,
 }
 
 impl AppConfig {
@@ -27,6 +29,7 @@ impl AppConfig {
             stun_enabled: true,
             stun_servers: DEFAULT_STUN_SERVERS.iter().map(|s| (*s).to_string()).collect(),
             chunk_size: DEFAULT_CHUNK_SIZE,
+            dark_mode: None,
         }
     }
 
