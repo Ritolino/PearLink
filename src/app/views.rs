@@ -73,7 +73,7 @@ impl DropLinkApp {
 
     fn render_header(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            if self.screen != Screen::Home {
+            if matches!(self.screen, Screen::Send | Screen::Receive) {
                 let back = egui::Button::new("← Home")
                     .corner_radius(8.0)
                     .min_size(egui::vec2(0.0, 30.0));
@@ -107,20 +107,15 @@ impl DropLinkApp {
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let settings_active = self.screen == Screen::Settings;
-                let pill = egui::Button::new(
-                    egui::RichText::new("⚙ Settings").color(if settings_active {
-                        egui::Color32::WHITE
-                    } else {
-                        ui.visuals().text_color()
-                    }),
-                )
-                .fill(if settings_active {
-                    ACCENT
+                let btn_label = if settings_active {
+                    "← Home"
                 } else {
-                    ui.visuals().widgets.inactive.bg_fill
-                })
-                .corner_radius(8.0)
-                .min_size(egui::vec2(0.0, 32.0));
+                    "⚙ Settings"
+                };
+                let pill = egui::Button::new(btn_label)
+                    .fill(ui.visuals().widgets.inactive.bg_fill)
+                    .corner_radius(8.0)
+                    .min_size(egui::vec2(0.0, 32.0));
 
                 if ui.add(pill).clicked() {
                     self.screen = if settings_active {
