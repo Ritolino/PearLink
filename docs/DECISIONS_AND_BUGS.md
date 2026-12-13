@@ -29,3 +29,4 @@
 
 ## Bug
 - **BUG-001 (2026-12-13, spike `webrtc 0.21.3`):** `get_stats()` non popola la coppia di candidati selezionata su connessione DataChannel completata (`Tipo coppia selezionata: Sconosciuta` nel report). Non bloccante per lo spike; i candidati locali/remoti per tipo (`host`/`srflx`/`relay`) sono comunque conteggiati correttamente dall'SDP.
+- **BUG-002 (2026-12-13, risolto in spike `webrtc 0.21.3`):** Con i valori di default di `rtc-ice` (`max_binding_requests=7` a `200ms` = `1.4s`, `failed_timeout=25s`), il ricevente andava in `ICE Failed` mentre i due utenti si scambiavano il codice di risposta via chat. Risolto estendendo `SettingEngineBuilder` (`check_interval=500ms`, `max_binding_requests=240`, `failed_timeout=90s`) e `CONNECT_TIMEOUT=90s`.

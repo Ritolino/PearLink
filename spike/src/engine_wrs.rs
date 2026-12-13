@@ -8,7 +8,8 @@ use webrtc::data_channel::{DataChannel, DataChannelEvent};
 use webrtc::peer_connection::{
     PeerConnection, PeerConnectionBuilder, PeerConnectionEventHandler, RTCConfigurationBuilder,
     RTCIceCandidateType, RTCIceConnectionState, RTCIceGatheringState, RTCIceServer,
-    RTCPeerConnectionState, RTCSessionDescription, RTCStatsReportEntry, StatsSelector,
+    RTCPeerConnectionState, RTCSessionDescription, RTCStatsReportEntry, SettingEngine,
+    SettingEngineBuilder, StatsSelector,
 };
 use webrtc::runtime::default_runtime;
 
@@ -19,7 +20,7 @@ pub const ENGINE_ID: &str = "wrs";
 pub const SEND_BUFFER_LIMIT: usize = 4 * 1024 * 1024;
 pub const LOW_WATER_MARK: u32 = 512 * 1024;
 pub const RECV_CHANNEL_CAP: usize = 64;
-pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(45);
+pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(90);
 pub const GATHER_TIMEOUT: Duration = Duration::from_secs(15);
 
 #[derive(Debug)]
@@ -110,6 +111,22 @@ fn udp_addrs(use_stun: bool) -> Vec<String> {
     }
 }
 
+fn build_setting_engine() -> SettingEngine {
+    // Manual 2-code signaling can take 30-60s over chat: keep ICE probing alive
+    // long enough for the sender to paste the answer and start responding.
+    SettingEngineBuilder::new()
+        .with_ice_timeouts(
+            Some(Duration::from_secs(15)),
+            Some(Duration::from_secs(90)),
+            Some(Duration::from_secs(2)),
+        )
+        .with_ice_connection_attempts(
+            Some(Duration::from_millis(500)),
+            Some(240),
+        )
+        .build()
+}
+
 pub struct OfferWaiter {
     pc: Arc<dyn PeerConnection>,
     dc: Arc<dyn DataChannel>,
@@ -133,6 +150,7 @@ pub async fn create_offer_session(use_stun: bool) -> Result<OfferWaiter> {
 
     let pc_impl = PeerConnectionBuilder::new()
         .with_configuration(build_config(use_stun))
+        .with_setting_engine(build_setting_engine())
         .with_handler(handler.clone())
         .with_runtime(runtime)
         .with_udp_addrs(udp_addrs(use_stun))
@@ -241,6 +259,7 @@ pub async fn create_answer_session(offer_sdp_str: &str, use_stun: bool) -> Resul
 
     let pc_impl = PeerConnectionBuilder::new()
         .with_configuration(build_config(use_stun))
+        .with_setting_engine(build_setting_engine())
         .with_handler(handler.clone())
         .with_runtime(runtime)
         .with_udp_addrs(udp_addrs(use_stun))

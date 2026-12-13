@@ -165,7 +165,7 @@ async fn interactive_send(base_dir: &Path) -> Result<()> {
     )?;
     let answer_len = encode_len_approx(&answer.sdp);
 
-    println!("\nConnessione diretta in corso (attesa max 45 secondi)...");
+    println!("\nConnessione diretta in corso (attesa max 90 secondi)...");
     match waiter.connect_with_answer(&answer.sdp).await {
         Ok(session) => {
             let diag = session.diagnostics().await;
@@ -234,7 +234,7 @@ async fn interactive_recv(base_dir: &Path) -> Result<()> {
     } else {
         println!("Copia il codice di risposta qui sopra e invialo al tuo amico.");
     }
-    println!("In attesa che il tuo amico importi la risposta (max 45 secondi)...");
+    println!("In attesa che il tuo amico importi la risposta (max 90 secondi)...");
 
     let out_dir = base_dir.join("Ricevuti");
     match waiter.wait_connected().await {
