@@ -486,11 +486,104 @@ impl eframe::App for DropLinkApp {
 }
 
 pub fn apply_theme(ctx: &egui::Context, dark_mode: Option<bool>) {
-    match dark_mode {
-        Some(true) => ctx.set_visuals(egui::Visuals::dark()),
-        Some(false) => ctx.set_visuals(egui::Visuals::light()),
-        None => ctx.set_visuals(egui::Visuals::dark()),
-    }
+    let is_dark = dark_mode.unwrap_or(true);
+    let visuals = if is_dark {
+        let mut v = egui::Visuals::dark();
+        let bg = egui::Color32::from_rgb(19, 19, 24);
+        let surface = egui::Color32::from_rgb(28, 28, 36);
+        let surface_hover = egui::Color32::from_rgb(38, 38, 49);
+        let border = egui::Color32::from_rgb(46, 46, 58);
+        let accent = egui::Color32::from_rgb(108, 117, 245);
+
+        v.panel_fill = bg;
+        v.window_fill = bg;
+        v.extreme_bg_color = egui::Color32::from_rgb(24, 24, 31);
+        v.faint_bg_color = surface;
+
+        v.widgets.noninteractive.bg_fill = surface;
+        v.widgets.noninteractive.weak_bg_fill = surface;
+        v.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, border);
+        v.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0, egui::Color32::from_rgb(185, 185, 198));
+        v.widgets.noninteractive.corner_radius = egui::CornerRadius::same(10);
+
+        v.widgets.inactive.bg_fill = surface;
+        v.widgets.inactive.weak_bg_fill = surface;
+        v.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, border);
+        v.widgets.inactive.fg_stroke = egui::Stroke::new(1.0, egui::Color32::from_rgb(232, 232, 240));
+        v.widgets.inactive.corner_radius = egui::CornerRadius::same(10);
+
+        v.widgets.hovered.bg_fill = surface_hover;
+        v.widgets.hovered.weak_bg_fill = surface_hover;
+        v.widgets.hovered.bg_stroke = egui::Stroke::new(1.0, accent);
+        v.widgets.hovered.fg_stroke = egui::Stroke::new(1.0, egui::Color32::WHITE);
+        v.widgets.hovered.corner_radius = egui::CornerRadius::same(10);
+
+        v.widgets.active.bg_fill = egui::Color32::from_rgb(48, 48, 64);
+        v.widgets.active.bg_stroke = egui::Stroke::new(1.0, accent);
+        v.widgets.active.fg_stroke = egui::Stroke::new(1.0, egui::Color32::WHITE);
+        v.widgets.active.corner_radius = egui::CornerRadius::same(10);
+
+        v.selection.bg_fill = accent;
+        v.selection.stroke = egui::Stroke::new(1.0, egui::Color32::WHITE);
+        v
+    } else {
+        let mut v = egui::Visuals::light();
+        let bg = egui::Color32::from_rgb(245, 245, 247);
+        let surface = egui::Color32::WHITE;
+        let border = egui::Color32::from_rgb(220, 220, 228);
+        let accent = egui::Color32::from_rgb(94, 104, 232);
+
+        v.panel_fill = bg;
+        v.window_fill = bg;
+        v.extreme_bg_color = surface;
+        v.faint_bg_color = egui::Color32::from_rgb(236, 236, 241);
+
+        v.widgets.noninteractive.bg_fill = surface;
+        v.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, border);
+        v.widgets.noninteractive.corner_radius = egui::CornerRadius::same(10);
+
+        v.widgets.inactive.bg_fill = egui::Color32::from_rgb(236, 236, 242);
+        v.widgets.inactive.weak_bg_fill = egui::Color32::from_rgb(236, 236, 242);
+        v.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, border);
+        v.widgets.inactive.corner_radius = egui::CornerRadius::same(10);
+
+        v.widgets.hovered.bg_fill = egui::Color32::from_rgb(228, 228, 238);
+        v.widgets.hovered.bg_stroke = egui::Stroke::new(1.0, accent);
+        v.widgets.hovered.corner_radius = egui::CornerRadius::same(10);
+
+        v.widgets.active.corner_radius = egui::CornerRadius::same(10);
+        v.selection.bg_fill = accent;
+        v
+    };
+
+    let theme = if is_dark {
+        egui::Theme::Dark
+    } else {
+        egui::Theme::Light
+    };
+    ctx.set_theme(theme);
+    ctx.set_visuals_of(theme, visuals);
+
+    let mut style = (*ctx.style_of(theme)).clone();
+    style.spacing.item_spacing = egui::vec2(8.0, 8.0);
+    style.spacing.button_padding = egui::vec2(12.0, 8.0);
+    style.text_styles.insert(
+        egui::TextStyle::Heading,
+        egui::FontId::proportional(20.0),
+    );
+    style.text_styles.insert(
+        egui::TextStyle::Body,
+        egui::FontId::proportional(14.0),
+    );
+    style.text_styles.insert(
+        egui::TextStyle::Button,
+        egui::FontId::proportional(13.5),
+    );
+    style.text_styles.insert(
+        egui::TextStyle::Small,
+        egui::FontId::proportional(11.5),
+    );
+    ctx.set_style_of(theme, style);
 }
 
 pub fn copy_clipboard(text: &str) -> bool {
