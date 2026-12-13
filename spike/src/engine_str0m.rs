@@ -1,4 +1,4 @@
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs, UdpSocket as StdUdpSocket};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -193,7 +193,11 @@ fn setup_socket_and_candidates(rtc: &mut Rtc, use_stun: bool) -> Result<(StdUdpS
 }
 
 pub async fn create_str0m_offer(use_stun: bool) -> Result<Str0mOfferWaiter> {
-    let mut rtc = Rtc::builder().build(Instant::now());
+    let mut builder = Rtc::builder();
+    builder.set_initial_stun_rto(Duration::from_millis(300));
+    builder.set_max_stun_rto(Duration::from_millis(1000));
+    builder.set_max_stun_retransmits(95);
+    let mut rtc = builder.build(Instant::now());
     let (socket, stun_addrs, ice_gather_secs) = setup_socket_and_candidates(&mut rtc, use_stun)?;
 
     let mut change = rtc.sdp_api();
@@ -261,7 +265,11 @@ impl Str0mOfferWaiter {
 }
 
 pub async fn create_str0m_answer(offer_sdp_str: &str, use_stun: bool) -> Result<Str0mAnswerWaiter> {
-    let mut rtc = Rtc::builder().build(Instant::now());
+    let mut builder = Rtc::builder();
+    builder.set_initial_stun_rto(Duration::from_millis(300));
+    builder.set_max_stun_rto(Duration::from_millis(1000));
+    builder.set_max_stun_retransmits(95);
+    let mut rtc = builder.build(Instant::now());
     let (socket, stun_addrs, ice_gather_secs) = setup_socket_and_candidates(&mut rtc, use_stun)?;
 
     let offer = SdpOffer::from_sdp_string(offer_sdp_str)
@@ -499,16 +507,37 @@ async fn run_str0m_until_open(
         }
     });
 
-    let selected_pair_type = tokio::time::timeout(CONNECT_TIMEOUT, open_rx)
-        .await
-        .map_err(|_| {
-            anyhow::anyhow!(
-                "Impossibile stabilire una connessione diretta con questa rete (UDP inviati={}, ricevuti={}). Prova un'altra rete o verifica il firewall.",
-                udp_tx_count.load(Ordering::Relaxed),
-                udp_rx_count.load(Ordering::Relaxed)
-            )
-        })?
-        .map_err(|_| anyhow::anyhow!("Sessione interrotta prima della connessione"))??;
+    let wait_start = Instant::now();
+    let mut open_rx = open_rx;
+    let mut ticker = tokio::time::interval(Duration::from_secs(2));
+    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let selected_pair_type = loop {
+        tokio::select! {
+            res = &mut open_rx => {
+                println!();
+                break res.map_err(|_| anyhow::anyhow!("Sessione interrotta prima della connessione"))??;
+            }
+            _ = ticker.tick() => {
+                let secs = wait_start.elapsed().as_secs();
+                if secs >= CONNECT_TIMEOUT.as_secs() {
+                    println!();
+                    bail!(
+                        "Impossibile stabilire una connessione diretta con questa rete (UDP inviati={}, ricevuti={}). Prova un'altra rete o verifica il firewall.",
+                        udp_tx_count.load(Ordering::Relaxed),
+                        udp_rx_count.load(Ordering::Relaxed)
+                    );
+                }
+                use std::io::Write;
+                print!(
+                    "\r[attesa {secs:2}s/{}s] UDP inviati: {}, ricevuti: {}   ",
+                    CONNECT_TIMEOUT.as_secs(),
+                    udp_tx_count.load(Ordering::Relaxed),
+                    udp_rx_count.load(Ordering::Relaxed)
+                );
+                let _ = std::io::stdout().flush();
+            }
+        }
+    };
 
     Ok(Str0mSession {
         cmd_tx,
