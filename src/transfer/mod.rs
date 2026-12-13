@@ -549,6 +549,7 @@ where
     let expected_sha: String;
 
     loop {
+        ctrl.wait_if_paused().await;
         if ctrl.is_cancelled() {
             let _ = writer.flush().await;
             if !manifest.quick_sig.is_empty() {

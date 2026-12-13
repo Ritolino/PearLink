@@ -312,12 +312,14 @@ impl DropLinkApp {
                     ui.add_space(14.0);
                     section_label(ui, "2. PASTE THE RESPONSE CODE RECEIVED");
                     ui.add_space(4.0);
-                    ui.add(
+                    let resp = ui.add(
                         egui::TextEdit::multiline(&mut self.remote_code_input)
                             .desired_rows(3)
                             .desired_width(f32::INFINITY)
                             .hint_text("DLA1-..."),
                     );
+                    let enter_submit = resp.has_focus()
+                        && ui.input(|i| i.key_pressed(egui::Key::Enter) && !i.modifiers.shift);
                     ui.add_space(6.0);
                     if ui.button("📋 Paste from clipboard").clicked() {
                         if let Some(txt) = read_clipboard() {
@@ -327,7 +329,10 @@ impl DropLinkApp {
                     ui.add_space(8.0);
                     let ready = !self.remote_code_input.trim().is_empty()
                         && self.selected_file.is_some();
-                    if primary_button(ui, ready, "Connect and send").clicked() {
+                    if primary_button(ui, ready, "Connect and send").clicked()
+                        || (ready && enter_submit)
+                    {
+                        self.remote_code_input = self.remote_code_input.trim().to_string();
                         self.start_connect_sender(ui.ctx());
                     }
                 }
@@ -363,12 +368,14 @@ impl DropLinkApp {
             TransferPhase::Idle => {
                 section_label(ui, "1. PASTE THE CONNECTION CODE FROM SENDER");
                 ui.add_space(4.0);
-                ui.add(
+                let resp = ui.add(
                     egui::TextEdit::multiline(&mut self.remote_code_input)
                         .desired_rows(3)
                         .desired_width(f32::INFINITY)
                         .hint_text("DLO1-..."),
                 );
+                let enter_submit = resp.has_focus()
+                    && ui.input(|i| i.key_pressed(egui::Key::Enter) && !i.modifiers.shift);
                 ui.add_space(6.0);
                 if ui.button("📋 Paste from clipboard").clicked() {
                     if let Some(txt) = read_clipboard() {
@@ -377,7 +384,10 @@ impl DropLinkApp {
                 }
                 ui.add_space(10.0);
                 let ready = !self.remote_code_input.trim().is_empty();
-                if primary_button(ui, ready, "Generate response code").clicked() {
+                if primary_button(ui, ready, "Generate response code").clicked()
+                    || (ready && enter_submit)
+                {
+                    self.remote_code_input = self.remote_code_input.trim().to_string();
                     self.start_generate_answer(ui.ctx());
                 }
             }
@@ -539,13 +549,21 @@ impl DropLinkApp {
             );
             ui.add_space(10.0);
 
-            ui.add(
-                egui::ProgressBar::new(frac)
-                    .desired_height(10.0)
-                    .fill(ACCENT)
-                    .show_percentage()
-                    .animate(!paused),
-            );
+            ui.horizontal(|ui| {
+                ui.add_sized(
+                    egui::vec2(40.0, 14.0),
+                    egui::Label::new(
+                        egui::RichText::new(format!("{:.0}%", frac * 100.0)).strong(),
+                    )
+                    .selectable(false),
+                );
+                ui.add(
+                    egui::ProgressBar::new(frac)
+                        .desired_height(10.0)
+                        .fill(ACCENT)
+                        .animate(false),
+                );
+            });
             ui.add_space(6.0);
             if paused {
                 ui.label(format!(
@@ -576,7 +594,7 @@ impl DropLinkApp {
                         vis.fg_stroke = egui::Stroke::new(1.0, egui::Color32::WHITE);
 
                         if paused {
-                            if ui.button("▶  Resume").clicked() {
+                            if ui.button("▸  Resume").clicked() {
                                 ctrl.resume();
                             }
                         } else if ui.button("||  Pause").clicked() {
