@@ -7,8 +7,51 @@ use std::time::{Duration, Instant};
 use tokio::fs::File;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-use crate::engine_wrs::{LinkMessage, WrsSession};
+use crate::engine_str0m::Str0mSession;
+use crate::engine_wrs::{LinkDiagnostics, LinkMessage, WrsSession};
 use crate::sanitize::{available_disk_bytes, part_path, sanitize_filename, unique_dest_path};
+
+pub enum PeerSession {
+    Wrs(WrsSession),
+    Str0m(Str0mSession),
+}
+
+impl PeerSession {
+    pub async fn send_text(&self, text: &str) -> Result<()> {
+        match self {
+            Self::Wrs(s) => s.send_text(text).await,
+            Self::Str0m(s) => s.send_text(text).await,
+        }
+    }
+
+    pub async fn send_chunk(&self, data: &[u8]) -> Result<()> {
+        match self {
+            Self::Wrs(s) => s.send_chunk(data).await,
+            Self::Str0m(s) => s.send_chunk(data).await,
+        }
+    }
+
+    pub async fn recv(&self) -> Option<LinkMessage> {
+        match self {
+            Self::Wrs(s) => s.recv().await,
+            Self::Str0m(s) => s.recv().await,
+        }
+    }
+
+    pub async fn diagnostics(&self) -> LinkDiagnostics {
+        match self {
+            Self::Wrs(s) => s.diagnostics().await,
+            Self::Str0m(s) => s.diagnostics().await,
+        }
+    }
+
+    pub async fn close(&self) {
+        match self {
+            Self::Wrs(s) => s.close().await,
+            Self::Str0m(s) => s.close().await,
+        }
+    }
+}
 
 pub const CHUNK_SIZE: usize = 16 * 1024; // 16 KiB
 
@@ -117,7 +160,7 @@ impl Xorshift64 {
     }
 }
 
-pub async fn run_sender(session: &WrsSession, source: SendSource) -> Result<TransferOutcome> {
+pub async fn run_sender(session: &PeerSession, source: SendSource) -> Result<TransferOutcome> {
     let (name, total_bytes, synthetic, mut file_opt) = match source {
         SendSource::File(path) => {
             let meta = tokio::fs::metadata(&path)
@@ -250,7 +293,7 @@ pub async fn run_sender(session: &WrsSession, source: SendSource) -> Result<Tran
 }
 
 pub async fn run_receiver<F>(
-    session: &WrsSession,
+    session: &PeerSession,
     out_dir: &Path,
     prompt_accept: F,
 ) -> Result<TransferOutcome>

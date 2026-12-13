@@ -53,7 +53,7 @@ impl CandidateCounts {
 #[derive(Debug, Clone)]
 pub struct ReportData {
     pub role: &'static str, // "invio" | "ricezione"
-    pub engine: &'static str,
+    pub engine: String,
     pub ice_gather_secs: Option<f64>,
     pub offer_len: Option<usize>,
     pub answer_len: Option<usize>,

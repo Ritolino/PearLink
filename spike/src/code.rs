@@ -100,7 +100,7 @@ pub fn decode_code_at(
     if payload.v != 1 {
         bail!("Versione codice non supportata ({}).", payload.v);
     }
-    if payload.engine != "wrs" {
+    if payload.engine != "wrs" && payload.engine != "str0m" {
         bail!("Motore di rete sconosciuto nel codice ('{}').", payload.engine);
     }
     if payload.kind != expected_kind {

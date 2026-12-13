@@ -11,3 +11,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Project documentation: `README.md`, `README.it.md`, `docs/ARCHITECTURE.md`, `docs/DECISIONS_AND_BUGS.md`, `docs/RELEASE_AV_CHECKLIST.md`.
 - `.gitignore` and dual licensing (`LICENSE-MIT`, `LICENSE-APACHE`).
 - Phase 0 `webrtc-rs` (`0.21.3`) P2P transfer spike in `spike/` and packaging helper `scripts/package-spike.ps1`.
+- Phase 0 M2 `str0m` (`0.26.0`, `rust-crypto`) engine in `spike/` with native STUN binding, NAT keepalive, and non-IP UDP tx/rx diagnostics.

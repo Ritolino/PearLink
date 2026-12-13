@@ -14,6 +14,7 @@
 - **DEC-010 (2026-12-13) — Spike Fase 0 isolato in `spike/` (`webrtc` 0.21.3):** Crate usa-e-getta separato da `src/`. Console interattiva in italiano semplice, appunti via `arboard`, codice spike temporaneo (`DLO1-`/`DLA1-`, JSON + deflate + Base64URL), STUN Google/Cloudflare **solo per lo spike** (policy da verificare prima della v1.0), report diagnostici senza IP.
 - **DEC-011 (2026-12-13) — CRT statica su Windows (`+crt-static`):** Lo spike compila con runtime MSVC statico per evitare che l'amico/utente debba installare il VC++ Redistributable.
 - **DEC-012 (2026-12-13) — Test reali guidati con un amico su reti diverse:** Ogni milestone Fase 0 viene pacchettizzata come `.zip` portable con istruzioni passo-passo per entrambi i peer e raccolta report.
+- **DEC-013 (2026-12-13) — Aggiunto motore `str0m` 0.26.0 (`rust-crypto`) in `spike/` (M2):** Dopo i fallimenti P2P reali con `webrtc-rs` (anche con Kaspersky disabilitato e hotspot 5G), aggiunto `str0m` con singolo `UdpSocket` di uscita, STUN Binding Request nativo, keepalive NAT ogni 10 s durante l'attesa della risposta e contatori non-IP `UDP tx/rx` nei report.
 
 ---
 

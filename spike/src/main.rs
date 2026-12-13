@@ -1,4 +1,5 @@
 mod code;
+mod engine_str0m;
 mod engine_wrs;
 mod report;
 mod sanitize;
@@ -7,19 +8,20 @@ mod transfer;
 use anyhow::{bail, Context, Result};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use crate::code::{decode_code, CodeKind};
-use crate::engine_wrs::{
-    create_answer_session, create_offer_session, LinkDiagnostics, ENGINE_ID,
-};
+use crate::engine_str0m::{create_str0m_answer, create_str0m_offer, init_crypto, ENGINE_STR0M};
+use crate::engine_wrs::{create_answer_session, create_offer_session, LinkDiagnostics, ENGINE_ID};
 use crate::report::{write_report, CandidateCounts, ReportData};
-use crate::transfer::{format_size, run_receiver, run_sender, SendSource, TransferOutcome};
+use crate::transfer::{format_size, run_receiver, run_sender, PeerSession, SendSource, TransferOutcome};
 
 const SYNTHETIC_DEFAULT_BYTES: u64 = 1024 * 1024 * 1024; // 1 GiB
 
 #[tokio::main]
 async fn main() {
+    init_crypto();
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.is_empty() {
         let res = run_interactive().await;
@@ -91,9 +93,12 @@ fn read_code_from_clipboard_or_manual(
 }
 
 async fn run_interactive() -> Result<()> {
-    println!("==========================================");
-    println!("  DropLink Spike v{} (Test P2P)", env!("CARGO_PKG_VERSION"));
-    println!("==========================================");
+    println!("================================================");
+    println!(
+        "  DropLink Spike v{} (Motore: {ENGINE_STR0M})",
+        env!("CARGO_PKG_VERSION")
+    );
+    println!("================================================");
     println!("1) Invia");
     println!("2) Ricevi");
 
@@ -140,10 +145,11 @@ async fn interactive_send(base_dir: &Path) -> Result<()> {
     };
 
     println!("\nPreparo il codice...");
-    let waiter = create_offer_session(true).await?;
+    let waiter = create_str0m_offer(true).await?;
     let offer_len = waiter.offer_code.len();
     let gather_secs = waiter.ice_gather_secs;
     let local_cands = CandidateCounts::from_sdp(&waiter.local_sdp);
+    let keepalive_stop = waiter.start_keepalive();
 
     let copied = copy_to_clipboard(&waiter.offer_code);
     println!("\n--- CODICE DI CONNESSIONE ---");
@@ -163,11 +169,17 @@ async fn interactive_send(base_dir: &Path) -> Result<()> {
         CodeKind::Answer,
         "Premi Invio dopo aver copiato il codice di risposta: ",
     )?;
-    let answer_len = encode_len_approx(&answer.sdp);
+    keepalive_stop.store(true, Ordering::Relaxed);
+    let answer_len = encode_len_approx(&answer.engine, &answer.sdp);
+
+    if answer.engine != ENGINE_STR0M {
+        bail!("Il tuo amico sta usando una versione vecchia ({}). Assicuratevi di usare entrambi lo stesso zip.", answer.engine);
+    }
 
     println!("\nConnessione diretta in corso (attesa max 90 secondi)...");
     match waiter.connect_with_answer(&answer.sdp).await {
-        Ok(session) => {
+        Ok(s) => {
+            let session = PeerSession::Str0m(s);
             let diag = session.diagnostics().await;
             print_connected_banner(&diag);
             let res = run_sender(&session, source).await;
@@ -175,6 +187,7 @@ async fn interactive_send(base_dir: &Path) -> Result<()> {
             session.close().await;
             write_final_report(
                 base_dir,
+                ENGINE_STR0M,
                 "invio",
                 Some(&final_diag),
                 Some(gather_secs),
@@ -193,6 +206,7 @@ async fn interactive_send(base_dir: &Path) -> Result<()> {
             let r: Result<TransferOutcome> = Err(anyhow::anyhow!(err_msg));
             write_final_report(
                 base_dir,
+                ENGINE_STR0M,
                 "invio",
                 None,
                 Some(gather_secs),
@@ -214,10 +228,14 @@ async fn interactive_recv(base_dir: &Path) -> Result<()> {
         CodeKind::Offer,
         "\nCopia il codice di connessione ricevuto e premi Invio: ",
     )?;
-    let offer_len = encode_len_approx(&offer.sdp);
+    let offer_len = encode_len_approx(&offer.engine, &offer.sdp);
+
+    if offer.engine != ENGINE_STR0M {
+        bail!("Il tuo amico sta usando una versione vecchia ({}). Assicuratevi di usare entrambi lo stesso zip.", offer.engine);
+    }
 
     println!("\nPreparo il codice di risposta...");
-    let waiter = create_answer_session(&offer.sdp, true).await?;
+    let waiter = create_str0m_answer(&offer.sdp, true).await?;
     let answer_len = waiter.answer_code.len();
     let gather_secs = waiter.ice_gather_secs;
     let local_cands = CandidateCounts::from_sdp(&waiter.local_sdp);
@@ -238,7 +256,8 @@ async fn interactive_recv(base_dir: &Path) -> Result<()> {
 
     let out_dir = base_dir.join("Ricevuti");
     match waiter.wait_connected().await {
-        Ok(session) => {
+        Ok(s) => {
+            let session = PeerSession::Str0m(s);
             let diag = session.diagnostics().await;
             print_connected_banner(&diag);
             let res = run_receiver(&session, &out_dir, |name, size, _syn| {
@@ -253,6 +272,7 @@ async fn interactive_recv(base_dir: &Path) -> Result<()> {
             session.close().await;
             write_final_report(
                 base_dir,
+                ENGINE_STR0M,
                 "ricezione",
                 Some(&final_diag),
                 Some(gather_secs),
@@ -271,6 +291,7 @@ async fn interactive_recv(base_dir: &Path) -> Result<()> {
             let r: Result<TransferOutcome> = Err(anyhow::anyhow!(err_msg));
             write_final_report(
                 base_dir,
+                ENGINE_STR0M,
                 "ricezione",
                 None,
                 Some(gather_secs),
@@ -287,8 +308,8 @@ async fn interactive_recv(base_dir: &Path) -> Result<()> {
     }
 }
 
-fn encode_len_approx(sdp: &str) -> usize {
-    crate::code::encode_code(ENGINE_ID, CodeKind::Offer, sdp)
+fn encode_len_approx(engine: &str, sdp: &str) -> usize {
+    crate::code::encode_code(engine, CodeKind::Offer, sdp)
         .map(|c| c.len())
         .unwrap_or(0)
 }
@@ -303,6 +324,7 @@ fn print_connected_banner(diag: &LinkDiagnostics) {
 #[allow(clippy::too_many_arguments)]
 fn write_final_report(
     dir: &Path,
+    engine: &str,
     role: &'static str,
     diag: Option<&LinkDiagnostics>,
     ice_gather_secs: Option<f64>,
@@ -336,7 +358,7 @@ fn write_final_report(
 
     let data = ReportData {
         role,
-        engine: ENGINE_ID,
+        engine: engine.to_string(),
         ice_gather_secs,
         offer_len,
         answer_len,
@@ -378,6 +400,7 @@ async fn cli_send(args: &[String]) -> Result<()> {
     let mut offer_out: Option<PathBuf> = None;
     let mut answer_in: Option<PathBuf> = None;
     let mut report_dir: Option<PathBuf> = None;
+    let mut engine = ENGINE_STR0M.to_string();
     let mut use_stun = true;
 
     let mut i = 0;
@@ -385,11 +408,7 @@ async fn cli_send(args: &[String]) -> Result<()> {
         match args[i].as_str() {
             "--synthetic-mb" => {
                 i += 1;
-                synthetic_mb = Some(
-                    args.get(i)
-                        .context("Manca valore per --synthetic-mb")?
-                        .parse()?,
-                );
+                synthetic_mb = Some(args.get(i).context("Manca valore per --synthetic-mb")?.parse()?);
             }
             "--offer-out" => {
                 i += 1;
@@ -402,6 +421,10 @@ async fn cli_send(args: &[String]) -> Result<()> {
             "--report-dir" => {
                 i += 1;
                 report_dir = Some(PathBuf::from(args.get(i).context("Manca --report-dir")?));
+            }
+            "--engine" => {
+                i += 1;
+                engine = args.get(i).context("Manca --engine")?.to_string();
             }
             "--no-stun" => use_stun = false,
             v if !v.starts_with('-') && file_arg.is_none() => {
@@ -430,40 +453,77 @@ async fn cli_send(args: &[String]) -> Result<()> {
         SendSource::File(p) => std::fs::metadata(p).map(|m| m.len()).unwrap_or(0),
     };
 
-    let waiter = create_offer_session(use_stun).await?;
-    let offer_len = waiter.offer_code.len();
-    let gather_secs = waiter.ice_gather_secs;
-    let local_cands = CandidateCounts::from_sdp(&waiter.local_sdp);
-    if let Some(p) = offer_out.parent() {
-        tokio::fs::create_dir_all(p).await?;
+    if engine == ENGINE_ID {
+        let waiter = create_offer_session(use_stun).await?;
+        let offer_len = waiter.offer_code.len();
+        let gather_secs = waiter.ice_gather_secs;
+        let local_cands = CandidateCounts::from_sdp(&waiter.local_sdp);
+        if let Some(p) = offer_out.parent() {
+            tokio::fs::create_dir_all(p).await?;
+        }
+        tokio::fs::write(&offer_out, &waiter.offer_code).await?;
+
+        let raw_answer = wait_file_text(&answer_in, Duration::from_secs(60)).await?;
+        let answer = decode_code(&raw_answer, CodeKind::Answer)?;
+        let answer_len = raw_answer.trim().len();
+
+        let session = PeerSession::Wrs(waiter.connect_with_answer(&answer.sdp).await?);
+        let diag = session.diagnostics().await;
+        print_connected_banner(&diag);
+        let res = run_sender(&session, source).await;
+        let final_diag = session.diagnostics().await;
+        session.close().await;
+        write_final_report(
+            &rdir,
+            ENGINE_ID,
+            "invio",
+            Some(&final_diag),
+            Some(gather_secs),
+            Some(offer_len),
+            Some(answer_len),
+            local_cands,
+            CandidateCounts::from_sdp(&answer.sdp),
+            &test_label,
+            expected_bytes,
+            &res,
+        );
+        res.map(|_| ())
+    } else {
+        let waiter = create_str0m_offer(use_stun).await?;
+        let offer_len = waiter.offer_code.len();
+        let gather_secs = waiter.ice_gather_secs;
+        let local_cands = CandidateCounts::from_sdp(&waiter.local_sdp);
+        if let Some(p) = offer_out.parent() {
+            tokio::fs::create_dir_all(p).await?;
+        }
+        tokio::fs::write(&offer_out, &waiter.offer_code).await?;
+
+        let raw_answer = wait_file_text(&answer_in, Duration::from_secs(60)).await?;
+        let answer = decode_code(&raw_answer, CodeKind::Answer)?;
+        let answer_len = raw_answer.trim().len();
+
+        let session = PeerSession::Str0m(waiter.connect_with_answer(&answer.sdp).await?);
+        let diag = session.diagnostics().await;
+        print_connected_banner(&diag);
+        let res = run_sender(&session, source).await;
+        let final_diag = session.diagnostics().await;
+        session.close().await;
+        write_final_report(
+            &rdir,
+            ENGINE_STR0M,
+            "invio",
+            Some(&final_diag),
+            Some(gather_secs),
+            Some(offer_len),
+            Some(answer_len),
+            local_cands,
+            CandidateCounts::from_sdp(&answer.sdp),
+            &test_label,
+            expected_bytes,
+            &res,
+        );
+        res.map(|_| ())
     }
-    tokio::fs::write(&offer_out, &waiter.offer_code).await?;
-
-    let raw_answer = wait_file_text(&answer_in, Duration::from_secs(60)).await?;
-    let answer = decode_code(&raw_answer, CodeKind::Answer)?;
-    let answer_len = raw_answer.trim().len();
-
-    let session = waiter.connect_with_answer(&answer.sdp).await?;
-    let diag = session.diagnostics().await;
-    print_connected_banner(&diag);
-    let res = run_sender(&session, source).await;
-    let final_diag = session.diagnostics().await;
-    session.close().await;
-
-    write_final_report(
-        &rdir,
-        "invio",
-        Some(&final_diag),
-        Some(gather_secs),
-        Some(offer_len),
-        Some(answer_len),
-        local_cands,
-        CandidateCounts::from_sdp(&answer.sdp),
-        &test_label,
-        expected_bytes,
-        &res,
-    );
-    res.map(|_| ())
 }
 
 async fn cli_recv(args: &[String]) -> Result<()> {
@@ -509,48 +569,91 @@ async fn cli_recv(args: &[String]) -> Result<()> {
     let offer = decode_code(&raw_offer, CodeKind::Offer)?;
     let offer_len = raw_offer.trim().len();
 
-    let waiter = create_answer_session(&offer.sdp, use_stun).await?;
-    let answer_len = waiter.answer_code.len();
-    let gather_secs = waiter.ice_gather_secs;
-    let local_cands = CandidateCounts::from_sdp(&waiter.local_sdp);
-    let remote_cands = CandidateCounts::from_sdp(&waiter.remote_sdp);
-
-    if let Some(p) = answer_out.parent() {
-        tokio::fs::create_dir_all(p).await?;
-    }
-    tokio::fs::write(&answer_out, &waiter.answer_code).await?;
-
-    let session = waiter.wait_connected().await?;
-    let diag = session.diagnostics().await;
-    print_connected_banner(&diag);
-    let res = run_receiver(&session, &out_dir, |name, size, _syn| {
-        if auto_yes {
-            return Ok(true);
+    if offer.engine == ENGINE_ID {
+        let waiter = create_answer_session(&offer.sdp, use_stun).await?;
+        let answer_len = waiter.answer_code.len();
+        let gather_secs = waiter.ice_gather_secs;
+        let local_cands = CandidateCounts::from_sdp(&waiter.local_sdp);
+        let remote_cands = CandidateCounts::from_sdp(&waiter.remote_sdp);
+        if let Some(p) = answer_out.parent() {
+            tokio::fs::create_dir_all(p).await?;
         }
-        let ans = read_line_trimmed(&format!(
-            "\nIl tuo amico vuole inviarti {name} ({}). Accetti? (s/n): ",
-            format_size(size)
-        ))?;
-        Ok(ans.eq_ignore_ascii_case("s") || ans.eq_ignore_ascii_case("si"))
-    })
-    .await;
-    let final_diag = session.diagnostics().await;
-    session.close().await;
+        tokio::fs::write(&answer_out, &waiter.answer_code).await?;
 
-    write_final_report(
-        &rdir,
-        "ricezione",
-        Some(&final_diag),
-        Some(gather_secs),
-        Some(offer_len),
-        Some(answer_len),
-        local_cands,
-        remote_cands,
-        "sconosciuto",
-        0,
-        &res,
-    );
-    res.map(|_| ())
+        let session = PeerSession::Wrs(waiter.wait_connected().await?);
+        let diag = session.diagnostics().await;
+        print_connected_banner(&diag);
+        let res = run_receiver(&session, &out_dir, |name, size, _syn| {
+            if auto_yes {
+                return Ok(true);
+            }
+            let ans = read_line_trimmed(&format!(
+                "\nIl tuo amico vuole inviarti {name} ({}). Accetti? (s/n): ",
+                format_size(size)
+            ))?;
+            Ok(ans.eq_ignore_ascii_case("s") || ans.eq_ignore_ascii_case("si"))
+        })
+        .await;
+        let final_diag = session.diagnostics().await;
+        session.close().await;
+        write_final_report(
+            &rdir,
+            ENGINE_ID,
+            "ricezione",
+            Some(&final_diag),
+            Some(gather_secs),
+            Some(offer_len),
+            Some(answer_len),
+            local_cands,
+            remote_cands,
+            "sconosciuto",
+            0,
+            &res,
+        );
+        res.map(|_| ())
+    } else {
+        let waiter = create_str0m_answer(&offer.sdp, use_stun).await?;
+        let answer_len = waiter.answer_code.len();
+        let gather_secs = waiter.ice_gather_secs;
+        let local_cands = CandidateCounts::from_sdp(&waiter.local_sdp);
+        let remote_cands = CandidateCounts::from_sdp(&waiter.remote_sdp);
+        if let Some(p) = answer_out.parent() {
+            tokio::fs::create_dir_all(p).await?;
+        }
+        tokio::fs::write(&answer_out, &waiter.answer_code).await?;
+
+        let session = PeerSession::Str0m(waiter.wait_connected().await?);
+        let diag = session.diagnostics().await;
+        print_connected_banner(&diag);
+        let res = run_receiver(&session, &out_dir, |name, size, _syn| {
+            if auto_yes {
+                return Ok(true);
+            }
+            let ans = read_line_trimmed(&format!(
+                "\nIl tuo amico vuole inviarti {name} ({}). Accetti? (s/n): ",
+                format_size(size)
+            ))?;
+            Ok(ans.eq_ignore_ascii_case("s") || ans.eq_ignore_ascii_case("si"))
+        })
+        .await;
+        let final_diag = session.diagnostics().await;
+        session.close().await;
+        write_final_report(
+            &rdir,
+            ENGINE_STR0M,
+            "ricezione",
+            Some(&final_diag),
+            Some(gather_secs),
+            Some(offer_len),
+            Some(answer_len),
+            local_cands,
+            remote_cands,
+            "sconosciuto",
+            0,
+            &res,
+        );
+        res.map(|_| ())
+    }
 }
 
 async fn wait_file_text(path: &Path, max_wait: Duration) -> Result<String> {
