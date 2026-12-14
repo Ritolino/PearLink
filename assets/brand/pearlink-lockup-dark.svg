@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 260" fill="none" role="img" aria-label="Peralink dark lockup">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 260" fill="none" role="img" aria-label="PearLink dark lockup">
   <defs>
     <mask id="pear-mask-lockup-dark" maskUnits="userSpaceOnUse">
       <rect x="0" y="0" width="260" height="260" fill="#FFFFFF"/>
@@ -54,6 +54,6 @@
         font-size="136"
         font-weight="800"
         letter-spacing="-4">
-    <tspan fill="#FFFFFF">Pera</tspan><tspan fill="#2979FF">link</tspan>
+    <tspan fill="#FFFFFF">Pear</tspan><tspan fill="#2979FF">Link</tspan>
   </text>
 </svg>

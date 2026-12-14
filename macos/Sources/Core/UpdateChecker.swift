@@ -1,16 +1,16 @@
 import Foundation
 
 enum UpdateChecker {
-    static let repoURL = URL(string: "https://github.com/Ritolino/Peralink")!
-    static let releasesURL = URL(string: "https://github.com/Ritolino/Peralink/releases/latest")!
-    private static let apiURL = URL(string: "https://api.github.com/repos/Ritolino/Peralink/releases/latest")!
+    static let repoURL = URL(string: "https://github.com/Ritolino/PearLink")!
+    static let releasesURL = URL(string: "https://github.com/Ritolino/PearLink/releases/latest")!
+    private static let apiURL = URL(string: "https://api.github.com/repos/Ritolino/PearLink/releases/latest")!
 
     /// Checks GitHub Releases API once on explicit user action.
     /// Never called automatically.
     static func checkLatestRelease(currentVersion: String) async -> UpdateCheckState {
         var req = URLRequest(url: apiURL, timeoutInterval: 10)
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        req.setValue("Peralink-Updater/1.0", forHTTPHeaderField: "User-Agent")
+        req.setValue("PearLink-Updater/1.0", forHTTPHeaderField: "User-Agent")
 
         do {
             let (data, response) = try await URLSession.shared.data(for: req)

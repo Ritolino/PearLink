@@ -2237,6 +2237,29 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d4dcf6494b3c3efb17296ea83ed6b0040d857785b2806e66d61ef3f73f5e03ef"
 
 [[package]]
+name = "pearlink"
+version = "1.0.0"
+dependencies = [
+ "arboard",
+ "base64",
+ "eframe",
+ "libc",
+ "miniz_oxide 0.9.1",
+ "quinn",
+ "rcgen",
+ "rfd",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2",
+ "socket2",
+ "thiserror 2.0.21",
+ "tokio",
+ "windows-sys 0.101.0",
+ "winresource",
+]
+
+[[package]]
 name = "pem"
 version = "4.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2257,29 +2280,6 @@ dependencies = [
  "kurbo",
  "linebender_resource_handle",
  "smallvec",
-]
-
-[[package]]
-name = "peralink"
-version = "1.0.0"
-dependencies = [
- "arboard",
- "base64",
- "eframe",
- "libc",
- "miniz_oxide 0.9.1",
- "quinn",
- "rcgen",
- "rfd",
- "rustls",
- "serde",
- "serde_json",
- "sha2",
- "socket2",
- "thiserror 2.0.21",
- "tokio",
- "windows-sys 0.101.0",
- "winresource",
 ]
 
 [[package]]

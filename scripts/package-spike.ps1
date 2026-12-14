@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 $SpikeDir = Join-Path $RepoRoot 'spike'
 $DesktopDir = [Environment]::GetFolderPath('Desktop')
-$FolderName = 'Peralink-spike-0.0.1-win-x64'
+$FolderName = 'PearLink-spike-0.0.1-win-x64'
 $OutFolder = Join-Path $DesktopDir $FolderName
 $ZipPath = Join-Path $DesktopDir "$FolderName.zip"
 
@@ -19,18 +19,18 @@ try {
     Pop-Location
 }
 
-$ExePath = Join-Path $SpikeDir 'target\release\peralink-spike.exe'
+$ExePath = Join-Path $SpikeDir 'target\release\pearlink-spike.exe'
 $InstrPath = Join-Path $SpikeDir 'ISTRUZIONI.txt'
 
 if (-not (Test-Path $ExePath)) { throw "Eseguibile non trovato: $ExePath" }
 if (-not (Test-Path $InstrPath)) { throw "Istruzioni non trovate: $InstrPath" }
 
 New-Item -ItemType Directory -Force -Path $OutFolder | Out-Null
-Copy-Item -Force $ExePath (Join-Path $OutFolder 'peralink-spike.exe')
+Copy-Item -Force $ExePath (Join-Path $OutFolder 'pearlink-spike.exe')
 Copy-Item -Force $InstrPath (Join-Path $OutFolder 'ISTRUZIONI.txt')
 
 if (Test-Path $ZipPath) { Remove-Item -Force $ZipPath }
-Compress-Archive -Path (Join-Path $OutFolder 'peralink-spike.exe'), (Join-Path $OutFolder 'ISTRUZIONI.txt') -DestinationPath $ZipPath -CompressionLevel Optimal
+Compress-Archive -Path (Join-Path $OutFolder 'pearlink-spike.exe'), (Join-Path $OutFolder 'ISTRUZIONI.txt') -DestinationPath $ZipPath -CompressionLevel Optimal
 
 $Hash = (Get-FileHash -Path $ZipPath -Algorithm SHA256).Hash
 $ExeMB = [math]::Round((Get-Item $ExePath).Length / 1MB, 2)

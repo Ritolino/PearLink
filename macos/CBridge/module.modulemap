@@ -1,4 +1,4 @@
-module PeralinkCore {
-    header "peralink_core.h"
+module PearLinkCore {
+    header "pearlink_core.h"
     export *
 }

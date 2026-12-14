@@ -161,7 +161,7 @@ pub async fn create_offer_session(use_stun: bool) -> Result<OfferWaiter> {
     let pc: Arc<dyn PeerConnection> = Arc::new(pc_impl);
 
     let dc = pc
-        .create_data_channel("peralink", None)
+        .create_data_channel("pearlink", None)
         .await
         .context("Errore nella creazione del canale dati")?;
     let _ = dc.set_buffered_amount_low_threshold(LOW_WATER_MARK).await;

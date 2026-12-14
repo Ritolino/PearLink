@@ -140,7 +140,7 @@ mod tests {
 
     #[test]
     fn unique_dest_avoids_overwrite() {
-        let dir = std::env::temp_dir().join(format!("peralink_storage_test_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("pearlink_storage_test_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
 

@@ -1,8 +1,8 @@
-Peralink Spike â€” Istruzioni rapide per il test con un amico
+PearLink Spike â€” Istruzioni rapide per il test con un amico
 
 COME RICEVERE (quando ti inviano un file o un test):
 1. Salva lo zip, fai tasto destro -> "Estrai tutto" (non aprire l'exe da dentro lo zip).
-2. Fai doppio click su peralink-spike.exe. Se compare "Windows ha protetto il PC": clicca "Ulteriori informazioni" -> "Esegui comunque" (il programma non e firmato digitalmente, e normale).
+2. Fai doppio click su pearlink-spike.exe. Se compare "Windows ha protetto il PC": clicca "Ulteriori informazioni" -> "Esegui comunque" (il programma non e firmato digitalmente, e normale).
 3. Se Windows Firewall chiede l'accesso: spunta "Reti private" e premi "Consenti".
 4. Scegli 2 (Ricevi) e premi Invio.
 5. Quando ti arriva il codice in chat: selezionalo tutto -> Copia -> torna nella finestra nera -> premi Invio.
@@ -13,7 +13,7 @@ COME RICEVERE (quando ti inviano un file o un test):
 10. Premi Invio per chiudere.
 
 COME INVIARE (quando tocchera a te inviare il test di velocita):
-1. Apri peralink-spike.exe, scegli 1 (Invia) e premi Invio.
+1. Apri pearlink-spike.exe, scegli 1 (Invia) e premi Invio.
 2. Scrivi T e premi Invio (per il test da 1 GB) oppure trascina un file e premi Invio.
 3. Il codice di connessione viene copiato da solo: incollalo in chat e invialo.
 4. Quando ricevi il codice di risposta, copialo tutto -> torna nella finestra nera -> premi Invio.

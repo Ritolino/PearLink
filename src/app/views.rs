@@ -1,5 +1,5 @@
 use super::updater::{UpdateCheckState, GITHUB_REPO_URL};
-use super::{apply_theme, copy_clipboard, read_clipboard, PeralinkApp, Screen, TransferPhase};
+use super::{apply_theme, copy_clipboard, read_clipboard, PearLinkApp, Screen, TransferPhase};
 use eframe::egui;
 use std::path::Path;
 
@@ -61,7 +61,7 @@ fn card_frame(ui: &egui::Ui) -> egui::Frame {
         .inner_margin(egui::Margin::same(14))
 }
 
-impl PeralinkApp {
+impl PearLinkApp {
     pub(super) fn render_root(&mut self, ui: &mut egui::Ui) {
         self.render_header(ui);
         ui.add_space(10.0);
@@ -97,7 +97,7 @@ impl PeralinkApp {
             ui.add_space(6.0);
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
-                ui.heading(egui::RichText::new("Peralink").strong());
+                ui.heading(egui::RichText::new("PearLink").strong());
                 ui.label(
                     egui::RichText::new(format!(
                         "Version {} • Direct P2P",
@@ -804,7 +804,7 @@ impl PeralinkApp {
             .position(|(_, v)| *v == self.cfg.dark_mode)
             .unwrap_or(0);
         let anim_idx = ui.ctx().animate_value_with_time(
-            ui.make_persistent_id("peralink_theme_slider"),
+            ui.make_persistent_id("pearlink_theme_slider"),
             target_idx as f32,
             0.18,
         );
@@ -901,7 +901,7 @@ impl PeralinkApp {
             ui.horizontal(|ui| {
                 if ui.button("Export redacted diagnostics log").clicked() {
                     if let Some(path) = rfd::FileDialog::new()
-                        .set_file_name("peralink-diagnostics.txt")
+                        .set_file_name("pearlink-diagnostics.txt")
                         .save_file()
                     {
                         let content = self.diag.export_text();

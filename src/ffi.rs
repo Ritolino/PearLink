@@ -11,11 +11,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
-pub type PeralinkEventCallback = extern "C" fn(ctx: *mut c_void, event_json: *const c_char);
+pub type PearLinkEventCallback = extern "C" fn(ctx: *mut c_void, event_json: *const c_char);
 
 #[derive(Clone, Copy)]
 struct CallbackSink {
-    cb: Option<PeralinkEventCallback>,
+    cb: Option<PearLinkEventCallback>,
     ctx: usize,
 }
 
@@ -87,7 +87,7 @@ struct ConfigEnvelope {
     data_dir: String,
 }
 
-pub struct PeralinkCoreHandle {
+pub struct PearLinkCoreHandle {
     rt: tokio::runtime::Runtime,
     data_dir: PathBuf,
     cfg: Mutex<AppConfig>,
@@ -99,7 +99,7 @@ pub struct PeralinkCoreHandle {
     sink: CallbackSink,
 }
 
-impl PeralinkCoreHandle {
+impl PearLinkCoreHandle {
     fn reset_internal(&self) {
         if let Ok(mut guard) = self.keepalive_stop.lock() {
             if let Some(stop) = guard.take() {
@@ -140,15 +140,15 @@ fn string_to_c(s: String) -> *mut c_char {
 }
 
 #[no_mangle]
-pub extern "C" fn peralink_core_version() -> *const c_char {
+pub extern "C" fn pearlink_core_version() -> *const c_char {
     concat!(env!("CARGO_PKG_VERSION"), "\0").as_ptr() as *const c_char
 }
 
 #[no_mangle]
-pub extern "C" fn peralink_core_new(
-    cb: Option<PeralinkEventCallback>,
+pub extern "C" fn pearlink_core_new(
+    cb: Option<PearLinkEventCallback>,
     ctx: *mut c_void,
-) -> *mut PeralinkCoreHandle {
+) -> *mut PearLinkCoreHandle {
     init_crypto();
     let Ok(rt) = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -159,9 +159,9 @@ pub extern "C" fn peralink_core_new(
     let data_dir = resolve_data_dir();
     let cfg = load_or_default(&data_dir);
     let diag = DiagnosticLog::default();
-    diag.push("Peralink started");
+    diag.push("PearLink started");
 
-    let handle = Box::new(PeralinkCoreHandle {
+    let handle = Box::new(PearLinkCoreHandle {
         rt,
         data_dir,
         cfg: Mutex::new(cfg),
@@ -179,7 +179,7 @@ pub extern "C" fn peralink_core_new(
 }
 
 #[no_mangle]
-pub extern "C" fn peralink_core_free(handle: *mut PeralinkCoreHandle) {
+pub extern "C" fn pearlink_core_free(handle: *mut PearLinkCoreHandle) {
     if handle.is_null() {
         return;
     }
@@ -189,7 +189,7 @@ pub extern "C" fn peralink_core_free(handle: *mut PeralinkCoreHandle) {
 }
 
 #[no_mangle]
-pub extern "C" fn peralink_string_free(s: *mut c_char) {
+pub extern "C" fn pearlink_string_free(s: *mut c_char) {
     if s.is_null() {
         return;
     }
@@ -199,7 +199,7 @@ pub extern "C" fn peralink_string_free(s: *mut c_char) {
 }
 
 #[no_mangle]
-pub extern "C" fn peralink_core_get_config_json(handle: *mut PeralinkCoreHandle) -> *mut c_char {
+pub extern "C" fn pearlink_core_get_config_json(handle: *mut PearLinkCoreHandle) -> *mut c_char {
     if handle.is_null() {
         return std::ptr::null_mut();
     }
@@ -218,8 +218,8 @@ pub extern "C" fn peralink_core_get_config_json(handle: *mut PeralinkCoreHandle)
 }
 
 #[no_mangle]
-pub extern "C" fn peralink_core_save_config_json(
-    handle: *mut PeralinkCoreHandle,
+pub extern "C" fn pearlink_core_save_config_json(
+    handle: *mut PearLinkCoreHandle,
     json: *const c_char,
 ) -> bool {
     if handle.is_null() {
@@ -244,7 +244,7 @@ pub extern "C" fn peralink_core_save_config_json(
 }
 
 #[no_mangle]
-pub extern "C" fn peralink_core_start_offer(handle: *mut PeralinkCoreHandle) {
+pub extern "C" fn pearlink_core_start_offer(handle: *mut PearLinkCoreHandle) {
     if handle.is_null() {
         return;
     }
@@ -266,7 +266,7 @@ pub extern "C" fn peralink_core_start_offer(handle: *mut PeralinkCoreHandle) {
             Ok(offer) => {
                 let code = offer.offer_code.clone();
                 let keepalive = offer.start_nat_keepalive();
-                let h_ref = unsafe { &*(handle_addr as *const PeralinkCoreHandle) };
+                let h_ref = unsafe { &*(handle_addr as *const PearLinkCoreHandle) };
                 if let Ok(mut guard) = h_ref.pending_offer.lock() {
                     *guard = Some(offer);
                 }
@@ -277,7 +277,7 @@ pub extern "C" fn peralink_core_start_offer(handle: *mut PeralinkCoreHandle) {
             }
             Err(e) => {
                 let msg = e.to_string();
-                let h_ref = unsafe { &*(handle_addr as *const PeralinkCoreHandle) };
+                let h_ref = unsafe { &*(handle_addr as *const PearLinkCoreHandle) };
                 h_ref.diag.push(&format!("Error: {msg}"));
                 sink.emit(&CoreEvent::Error { message: msg });
             }
@@ -286,8 +286,8 @@ pub extern "C" fn peralink_core_start_offer(handle: *mut PeralinkCoreHandle) {
 }
 
 #[no_mangle]
-pub extern "C" fn peralink_core_connect_sender(
-    handle: *mut PeralinkCoreHandle,
+pub extern "C" fn pearlink_core_connect_sender(
+    handle: *mut PearLinkCoreHandle,
     file_path: *const c_char,
     answer_code: *const c_char,
 ) {
@@ -378,7 +378,7 @@ pub extern "C" fn peralink_core_connect_sender(
                 .await;
                 link.close().await;
 
-                let h_ref = unsafe { &*(handle_addr as *const PeralinkCoreHandle) };
+                let h_ref = unsafe { &*(handle_addr as *const PearLinkCoreHandle) };
                 if let Ok(mut guard) = h_ref.control.lock() {
                     *guard = None;
                 }
@@ -408,7 +408,7 @@ pub extern "C" fn peralink_core_connect_sender(
                 }
             }
             Err(e) => {
-                let h_ref = unsafe { &*(handle_addr as *const PeralinkCoreHandle) };
+                let h_ref = unsafe { &*(handle_addr as *const PearLinkCoreHandle) };
                 if let Ok(mut guard) = h_ref.control.lock() {
                     *guard = None;
                 }
@@ -421,8 +421,8 @@ pub extern "C" fn peralink_core_connect_sender(
 }
 
 #[no_mangle]
-pub extern "C" fn peralink_core_start_receive(
-    handle: *mut PeralinkCoreHandle,
+pub extern "C" fn pearlink_core_start_receive(
+    handle: *mut PearLinkCoreHandle,
     offer_code: *const c_char,
 ) {
     if handle.is_null() {
@@ -468,7 +468,7 @@ pub extern "C" fn peralink_core_start_receive(
         let mut link = match answer.wait_connected().await {
             Ok(l) => l,
             Err(e) => {
-                let h_ref = unsafe { &*(handle_addr as *const PeralinkCoreHandle) };
+                let h_ref = unsafe { &*(handle_addr as *const PearLinkCoreHandle) };
                 if let Ok(mut guard) = h_ref.control.lock() {
                     *guard = None;
                 }
@@ -489,7 +489,7 @@ pub extern "C" fn peralink_core_start_receive(
             &ctrl,
             |offer| {
                 let (d_tx, d_rx) = mpsc::sync_channel::<bool>(1);
-                let h_ref = unsafe { &*(handle_addr as *const PeralinkCoreHandle) };
+                let h_ref = unsafe { &*(handle_addr as *const PearLinkCoreHandle) };
                 if let Ok(mut guard) = h_ref.pending_decision.lock() {
                     *guard = Some(d_tx);
                 }
@@ -526,7 +526,7 @@ pub extern "C" fn peralink_core_start_receive(
         .await;
 
         link.close().await;
-        let h_ref = unsafe { &*(handle_addr as *const PeralinkCoreHandle) };
+        let h_ref = unsafe { &*(handle_addr as *const PearLinkCoreHandle) };
         if let Ok(mut guard) = h_ref.control.lock() {
             *guard = None;
         }
@@ -561,7 +561,7 @@ pub extern "C" fn peralink_core_start_receive(
 }
 
 #[no_mangle]
-pub extern "C" fn peralink_core_respond_incoming(handle: *mut PeralinkCoreHandle, accept: bool) {
+pub extern "C" fn pearlink_core_respond_incoming(handle: *mut PearLinkCoreHandle, accept: bool) {
     if handle.is_null() {
         return;
     }
@@ -574,7 +574,7 @@ pub extern "C" fn peralink_core_respond_incoming(handle: *mut PeralinkCoreHandle
 }
 
 #[no_mangle]
-pub extern "C" fn peralink_core_pause(handle: *mut PeralinkCoreHandle) {
+pub extern "C" fn pearlink_core_pause(handle: *mut PearLinkCoreHandle) {
     if handle.is_null() {
         return;
     }
@@ -587,7 +587,7 @@ pub extern "C" fn peralink_core_pause(handle: *mut PeralinkCoreHandle) {
 }
 
 #[no_mangle]
-pub extern "C" fn peralink_core_resume(handle: *mut PeralinkCoreHandle) {
+pub extern "C" fn pearlink_core_resume(handle: *mut PearLinkCoreHandle) {
     if handle.is_null() {
         return;
     }
@@ -600,7 +600,7 @@ pub extern "C" fn peralink_core_resume(handle: *mut PeralinkCoreHandle) {
 }
 
 #[no_mangle]
-pub extern "C" fn peralink_core_cancel(handle: *mut PeralinkCoreHandle) {
+pub extern "C" fn pearlink_core_cancel(handle: *mut PearLinkCoreHandle) {
     if handle.is_null() {
         return;
     }
@@ -613,7 +613,7 @@ pub extern "C" fn peralink_core_cancel(handle: *mut PeralinkCoreHandle) {
 }
 
 #[no_mangle]
-pub extern "C" fn peralink_core_reset(handle: *mut PeralinkCoreHandle) {
+pub extern "C" fn pearlink_core_reset(handle: *mut PearLinkCoreHandle) {
     if handle.is_null() {
         return;
     }
@@ -622,7 +622,7 @@ pub extern "C" fn peralink_core_reset(handle: *mut PeralinkCoreHandle) {
 }
 
 #[no_mangle]
-pub extern "C" fn peralink_core_export_diagnostics(handle: *mut PeralinkCoreHandle) -> *mut c_char {
+pub extern "C" fn pearlink_core_export_diagnostics(handle: *mut PearLinkCoreHandle) -> *mut c_char {
     if handle.is_null() {
         return std::ptr::null_mut();
     }
@@ -638,34 +638,34 @@ mod tests {
 
     #[test]
     fn ffi_lifecycle_and_config_roundtrip() {
-        let handle = peralink_core_new(Some(noop_cb), std::ptr::null_mut());
+        let handle = pearlink_core_new(Some(noop_cb), std::ptr::null_mut());
         assert!(!handle.is_null());
 
-        let ver = unsafe { CStr::from_ptr(peralink_core_version()) }.to_str().unwrap();
+        let ver = unsafe { CStr::from_ptr(pearlink_core_version()) }.to_str().unwrap();
         assert_eq!(ver, env!("CARGO_PKG_VERSION"));
 
-        let cfg_ptr = peralink_core_get_config_json(handle);
+        let cfg_ptr = pearlink_core_get_config_json(handle);
         assert!(!cfg_ptr.is_null());
         let cfg_str = unsafe { CStr::from_ptr(cfg_ptr) }.to_str().unwrap().to_string();
         assert!(cfg_str.contains("\"config\""));
-        peralink_string_free(cfg_ptr);
+        pearlink_string_free(cfg_ptr);
 
-        let diag_ptr = peralink_core_export_diagnostics(handle);
+        let diag_ptr = pearlink_core_export_diagnostics(handle);
         assert!(!diag_ptr.is_null());
         let diag_str = unsafe { CStr::from_ptr(diag_ptr) }.to_str().unwrap().to_string();
-        assert!(diag_str.contains("Peralink started"));
-        peralink_string_free(diag_ptr);
+        assert!(diag_str.contains("PearLink started"));
+        pearlink_string_free(diag_ptr);
 
-        peralink_core_free(handle);
+        pearlink_core_free(handle);
     }
 
     #[test]
     fn ffi_handles_null_pointers_safely() {
-        assert!(peralink_core_get_config_json(std::ptr::null_mut()).is_null());
-        assert!(!peralink_core_save_config_json(std::ptr::null_mut(), std::ptr::null()));
-        assert!(peralink_core_export_diagnostics(std::ptr::null_mut()).is_null());
-        peralink_core_reset(std::ptr::null_mut());
-        peralink_core_free(std::ptr::null_mut());
-        peralink_string_free(std::ptr::null_mut());
+        assert!(pearlink_core_get_config_json(std::ptr::null_mut()).is_null());
+        assert!(!pearlink_core_save_config_json(std::ptr::null_mut(), std::ptr::null()));
+        assert!(pearlink_core_export_diagnostics(std::ptr::null_mut()).is_null());
+        pearlink_core_reset(std::ptr::null_mut());
+        pearlink_core_free(std::ptr::null_mut());
+        pearlink_string_free(std::ptr::null_mut());
     }
 }

@@ -185,7 +185,7 @@ struct PeraLogoView: View {
     var size: CGFloat = 38
 
     private static let iconImage: NSImage? = {
-        if let url = Bundle.main.url(forResource: "peralink-icon", withExtension: "png"),
+        if let url = Bundle.main.url(forResource: "pearlink-icon", withExtension: "png"),
            let img = NSImage(contentsOf: url) {
             return img
         }

@@ -1,7 +1,7 @@
-﻿# Peralink — Architecture
+# PearLink — Architecture
 
 ## Overview
-Peralink transfers large files (20 GB target) directly peer-to-peer between two desktop machines over **QUIC (`quinn`) with TLS 1.3 certificate pinning** and **native UDP hole-punching + STUN**, with zero proprietary servers, zero TURN relays, zero accounts, and zero cloud storage.
+PearLink transfers large files (20 GB target) directly peer-to-peer between two desktop machines over **QUIC (`quinn`) with TLS 1.3 certificate pinning** and **native UDP hole-punching + STUN**, with zero proprietary servers, zero TURN relays, zero accounts, and zero cloud storage.
 
 ## 2-Code Connection Flow (`DLO1-` / `DLA1-`)
 1. **Sender** selects a file, creates a local session, discovers public/private UDP endpoints (optionally via the configured public STUN server), and exports a compact **Connection Code** (`DLO1-...`, versioned, deflate-compressed, Base64URL, containing endpoints, TLS certificate fingerprint, and a 30-minute expiration timestamp).
@@ -10,7 +10,7 @@ Peralink transfers large files (20 GB target) directly peer-to-peer between two 
 4. **Sender** imports the response code. Both peers perform coordinated UDP hole-punching (with passive listening on the receiver side to avoid NAT/SPI filtering) and hand over the bound `UdpSocket` to `quinn::Endpoint`.
 5. Once the pinned QUIC connection is established, both peers display the **SAS verification code** (`XX-XX-XX`, derived from both TLS certificate fingerprints) and connection type (`LAN` or `Direct Internet`) before starting the transfer.
 
-*(If direct UDP hole-punching fails due to symmetric NAT, restrictive CGNAT, or blocking firewalls, Peralink reports the failure clearly without silent third-party relaying.)*
+*(If direct UDP hole-punching fails due to symmetric NAT, restrictive CGNAT, or blocking firewalls, PearLink reports the failure clearly without silent third-party relaying.)*
 
 ## Module Separation
 The UI layer does not contain network, protocol, or disk I/O logic.
@@ -25,11 +25,11 @@ src/
 ├── signaling/            # Compact DLO1-/DLA1- encoding/decoding, validation, expiry
 ├── transfer/             # DLT1 binary protocol, chunking, flow control, resume, SHA-256
 ├── storage/              # Streaming .part I/O, path sanitization, .part.manifest, disk space
-├── config/               # Windows Data\ / %LOCALAPPDATA%\Peralink\ ; macOS Application Support + ~/Downloads
+├── config/               # Windows Data\ / %LOCALAPPDATA%\PearLink\ ; macOS Application Support + ~/Downloads
 └── diagnostics/          # Structured logging with IP/code redaction
 
 macos/
-├── CBridge/              # peralink_core.h + module.modulemap for Swift C interop
+├── CBridge/              # pearlink_core.h + module.modulemap for Swift C interop
 └── Sources/              # Native macOS 26+ SwiftUI Liquid Glass UI + AppModel + CoreBridge
 ```
 

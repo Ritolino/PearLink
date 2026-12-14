@@ -60,7 +60,7 @@ struct RootView: View {
                 PeraLogoView(size: 38)
 
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Peralink")
+                    Text("PearLink")
                         .font(.title3.weight(.bold))
                     Text("Version \(model.appVersion) • Direct P2P")
                         .font(.caption)

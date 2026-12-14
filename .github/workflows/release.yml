@@ -41,7 +41,7 @@ jobs:
       - name: Verify zero VCRUNTIME140 dynamic dependency
         shell: pwsh
         run: |
-          $hasVcr = Select-String -Path "target\release\peralink.exe" -Pattern "VCRUNTIME140" -Quiet
+          $hasVcr = Select-String -Path "target\release\pearlink.exe" -Pattern "VCRUNTIME140" -Quiet
           if ($hasVcr) { throw "Dynamic VCRUNTIME140 dependency detected!" }
 
       - name: Package portable ZIP and SHA256SUMS
@@ -51,7 +51,7 @@ jobs:
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: Peralink-win-x64
+          name: PearLink-win-x64
           path: dist/*
 
       - name: Publish GitHub Release

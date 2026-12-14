@@ -166,7 +166,7 @@ fn gather_srflx(socket: &StdUdpSocket) -> (Vec<SocketAddr>, Option<SocketAddr>) 
     }
 
     let _ = socket.set_read_timeout(Some(Duration::from_millis(900)));
-    let tx_id: [u8; 12] = *b"PeralinkSTUN";
+    let tx_id: [u8; 12] = *b"PearLinkSTUN";
     let req = build_stun_binding_request(tx_id);
 
     for addr in &stun_addrs {
@@ -244,7 +244,7 @@ pub async fn create_str0m_offer(use_stun: bool) -> Result<Str0mOfferWaiter> {
     let (socket, stun_addrs, ice_gather_secs) = setup_socket_and_candidates(&mut rtc, use_stun)?;
 
     let mut change = rtc.sdp_api();
-    let cid = change.add_channel("peralink".to_string());
+    let cid = change.add_channel("pearlink".to_string());
     let (offer, pending) = change
         .apply()
         .context("Impossibile generare l'offerta SDP")?;
@@ -275,7 +275,7 @@ impl Str0mOfferWaiter {
                     if stop_flag.load(Ordering::Relaxed) {
                         break;
                     }
-                    let req = build_stun_binding_request(*b"PeralinkKeep");
+                    let req = build_stun_binding_request(*b"PearLinkKeep");
                     let _ = sock.send_to(&req, addr);
                 }
             });
@@ -528,7 +528,7 @@ async fn run_str0m_until_open(
 
             if !channel_open && last_stun_keepalive.elapsed() >= Duration::from_secs(8) {
                 if let Some(addr) = stun_addrs.first() {
-                    let req = build_stun_binding_request(*b"PeralinkKeep");
+                    let req = build_stun_binding_request(*b"PearLinkKeep");
                     let _ = std_socket.send_to(&req, addr);
                 }
                 last_stun_keepalive = Instant::now();
