@@ -117,7 +117,7 @@ Vuoi evitare di copiare e incollare i due codici lunghi `DLO1-` / `DLA1-`? Puoi 
 
 ## 💡 Informazioni sul Progetto & Disclaimer
 
-Questo progetto è stato ideato, progettato e collaudato da [@Ritolino](https://github.com/Ritolino). Un ringraziamento speciale a **Natalowski** e **RobbyNoob** per l'idea del nome **PearLink**.
+Questo progetto è stato ideato, progettato e collaudato da [@Ritolino](https://github.com/Ritolino). Un ringraziamento speciale a **Natalowski** e **Robbo** per l'idea del nome **PearLink**.
 
 > **Trasparenza:** Non sono un ingegnere del software o un designer UI/UX professionista — sono un appassionato di tecnologia! Questa applicazione è stata architettata, scritta e rifinita attraverso pair programming uomo-AI utilizzando Google Antigravity potenziato da Gemini 3.8.
 >

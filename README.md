@@ -117,7 +117,7 @@ Prefer to skip copying long `DLO1-` / `DLA1-` codes? You can host your own light
 
 ## 💡 About this Project & Disclaimer
 
-This project was conceived, designed, and tested by [@Ritolino](https://github.com/Ritolino). Special thanks to **Natalowski** and **RobbyNoob** for suggesting the name **PearLink**.
+This project was conceived, designed, and tested by [@Ritolino](https://github.com/Ritolino). Special thanks to **Natalowski** and **Robbo** for suggesting the name **PearLink**.
 
 > **Full Disclosure:** I am not a professional software engineer or UI/UX designer — I'm a passionate tech enthusiast! This application was architected, written, and refined through human-AI pair programming using Google Antigravity powered by Gemini 3.8.
 >
