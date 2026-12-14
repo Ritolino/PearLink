@@ -1,15 +1,15 @@
-﻿<p align="center">
-  <img src="assets/peralink-icon.png" width="128" height="128" alt="Icona Peralink">
+<p align="center">
+  <img src="assets/pearlink-icon.png" width="128" height="128" alt="Icona PearLink">
 </p>
 
-# Peralink
+# PearLink
 
 ![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20(x64)-0078D6?logo=windows&logoColor=white)
 ![macOS](https://img.shields.io/badge/macOS-Apple%20Silicon-0078D6?logo=apple&logoColor=white)
 ![Engine](https://img.shields.io/badge/Engine-Rust%20%2B%20QUIC%20(quinn)%20%2B%20SwiftUI%20%2F%20egui-7B61FF)
 ![RAM](https://img.shields.io/badge/RAM%20Picco%20Trasferimento-~16%20MB-brightgreen)
 ![CPU](https://img.shields.io/badge/CPU%20a%20Riposo-0.0%25-brightgreen)
-[![Release](https://img.shields.io/badge/Release-v1.0.0-orange)](https://github.com/Ritolino/Peralink/releases/tag/v1.0.0)
+[![Release](https://img.shields.io/badge/Release-v1.0.0-orange)](https://github.com/Ritolino/PearLink/releases/tag/v1.0.0)
 [![License](https://img.shields.io/badge/Licenza-MIT%20%2F%20Apache--2.0-brightgreen.svg)](LICENSE-MIT)
 
 Un'applicazione desktop peer-to-peer **ultra-leggera, senza server e privacy-first** per Windows e macOS, scritta in Rust puro per trasferire file multi-gigabyte direttamente tra due computer su reti diverse. Progettata come alternativa minimalista, portabile e senza cloud ai servizi web di trasferimento, ai client Electron pesanti e ai tool con relay proprietari.
@@ -22,8 +22,8 @@ Un'applicazione desktop peer-to-peer **ultra-leggera, senza server e privacy-fir
 
 | Piattaforma | Hardware Supportato | Formato Pacchetto | Link Download |
 | :--- | :--- | :--- | :--- |
-| **🪟 Windows** | Windows 10 / 11 (64-bit) | Portable Standalone (.zip) | [**Scarica Peralink v1.0.0 (.zip)**](https://github.com/Ritolino/Peralink/releases/download/v1.0.0/Peralink-v1.0.0-win-x64.zip) |
-| **🍏 macOS** | Apple Silicon (M1 / M2 / M3 / M4 / M5) | Bundle Standalone (.zip) | [**Scarica Peralink v1.0.0 (.zip)**](https://github.com/Ritolino/Peralink/releases/download/v1.0.0/Peralink-v1.0.0-macOS.zip) |
+| **🪟 Windows** | Windows 10 / 11 (64-bit) | Portable Standalone (.zip) | [**Scarica PearLink v1.0.0 (.zip)**](https://github.com/Ritolino/PearLink/releases/download/v1.0.0/PearLink-v1.0.0-win-x64.zip) |
+| **🍏 macOS** | Apple Silicon (M1 / M2 / M3 / M4 / M5) | Bundle Standalone (.zip) | [**Scarica PearLink v1.0.0 (.zip)**](https://github.com/Ritolino/PearLink/releases/download/v1.0.0/PearLink-v1.0.0-macOS.zip) |
 
 *Scarica semplicemente il file `.zip`, estrai e avvia. Zero installer, zero servizi in background, zero configurazione richiesta.*
 
@@ -37,7 +37,7 @@ Un'applicazione desktop peer-to-peer **ultra-leggera, senza server e privacy-fir
 - **🛡️ Protezione MITM tramite SAS (`XX-XX-XX`)**: Entrambi i peer confrontano un breve codice di verifica a 6 caratteri esadecimali derivato dalle impronte dei certificati TLS prima che qualsiasi dato del file venga trasferito.
 - **⏸️ Ripresa Verificata & Integrità (`DLT1` + `.part.manifest`)**: Scrittura progressiva su file `.part`, sanificazione rigorosa dei nomi file (blocco path traversal), controllo spazio libero su disco, verifica **SHA-256** in streaming prima del rename finale e **Pausa / Riprendi / Annulla** con verifica SHA-256 del prefisso alla riconnessione.
 - **🕵️ Interfaccia Senza IP & Diagnostica Redatta**: Non mostra mai gli indirizzi IP in chiaro nella UI normale o nei log standard; l'export della diagnostica oscura automaticamente IP e codici di signaling.
-- **🎒 Vera Modalità Portable**: Su Windows salva la configurazione nella cartella locale `Data\` accanto all'eseguibile (con fallback automatico su `%LOCALAPPDATA%\Peralink\` se il percorso è in sola lettura). Su macOS salva la configurazione in `~/Library/Application Support/Peralink/` e i file ricevuti in `~/Downloads` (modificabile nelle impostazioni).
+- **🎒 Vera Modalità Portable**: Su Windows salva la configurazione nella cartella locale `Data\` accanto all'eseguibile (con fallback automatico su `%LOCALAPPDATA%\PearLink\` se il percorso è in sola lettura). Su macOS salva la configurazione in `~/Library/Application Support/PearLink/` e i file ricevuti in `~/Downloads` (modificabile nelle impostazioni).
 
 ---
 
@@ -48,13 +48,13 @@ Un'applicazione desktop peer-to-peer **ultra-leggera, senza server e privacy-fir
 3. Il **Mittente** incolla il codice di risposta; entrambi i peer eseguono l'UDP hole-punching diretto e stabiliscono una connessione **QUIC** con pinning del certificato.
 4. Entrambi confrontano il **codice di verifica SAS** (`XX-XX-XX`), confermano e avviano il trasferimento con progresso, velocità e tipo di connessione (`LAN` o `Internet diretta`).
 
-> **Limiti di Rete Onesti:** Peralink **non usa server relay TURN** e **non usa UPnP/NAT-PMP**. Se entrambi i peer si trovano dietro NAT simmetrico restrittivo, CGNAT rigido o firewall aziendali bloccanti, la connessione diretta non potrà essere stabilita e Peralink lo segnalerà chiaramente invece di instradare silenziosamente i file su server terzi. Inoltre, una connessione P2P diretta espone il tuo IP pubblico al peer (e al server STUN pubblico configurato, se attivo), anche se UI e log non lo mostrano mai.
+> **Limiti di Rete Onesti:** PearLink **non usa server relay TURN** e **non usa UPnP/NAT-PMP**. Se entrambi i peer si trovano dietro NAT simmetrico restrittivo, CGNAT rigido o firewall aziendali bloccanti, la connessione diretta non potrà essere stabilita e PearLink lo segnalerà chiaramente invece di instradare silenziosamente i file su server terzi. Inoltre, una connessione P2P diretta espone il tuo IP pubblico al peer (e al server STUN pubblico configurato, se attivo), anche se UI e log non lo mostrano mai.
 
 ---
 
-## 📊 Peralink vs. Altre Alternative
+## 📊 PearLink vs. Altre Alternative
 
-| Caratteristica / Metrica | 🪟🍏 **Peralink** | **LocalSend** | **Croc / Magic Wormhole** | **Servizi Web / Cloud** |
+| Caratteristica / Metrica | 🪟🍏 **PearLink** | **LocalSend** | **Croc / Magic Wormhole** | **Servizi Web / Cloud** |
 | :--- | :--- | :--- | :--- | :--- |
 | **Impronta RAM in Trasferimento** | **~16 MB** *(streaming)* | ~80 – 150 MB *(Flutter)* | ~25 – 60 MB *(CLI/Go/Python)* | **~250 – 600+ MB** *(Tab browser)* |
 | **Overhead Memoria Relativo** | **Baseline (0%)** | **+400% a +840%** *(5× – 9×)* | **+55% a +275%** *(1.5× – 3.7×)* | **+1,450% a +3,650%** *(15× – 37×)* |
@@ -78,17 +78,17 @@ Un'applicazione desktop peer-to-peer **ultra-leggera, senza server e privacy-fir
 
 ## ❓ Domande Frequenti (FAQ)
 
-**Cosa rende Peralink diverso da WeTransfer, Snapdrop o Wormhole?**  
-Peralink non carica mai i tuoi file su cloud storage e non fa passare i dati attraverso server relay di terze parti. A differenza degli strumenti browser che saturano la RAM con file da molti gigabyte, Peralink legge e scrive in streaming direttamente su disco su protocollo QUIC con memoria limitata, rendendo pratici trasferimenti da 20 GB+ senza server né account.
+**Cosa rende PearLink diverso da WeTransfer, Snapdrop o Wormhole?**  
+PearLink non carica mai i tuoi file su cloud storage e non fa passare i dati attraverso server relay di terze parti. A differenza degli strumenti browser che saturano la RAM con file da molti gigabyte, PearLink legge e scrive in streaming direttamente su disco su protocollo QUIC con memoria limitata, rendendo pratici trasferimenti da 20 GB+ senza server né account.
 
 **Come ottiene un consumo di RAM e CPU così basso?**  
-Peralink è scritto in Rust puro usando `quinn` per il trasporto QUIC (con pacing BBR e tuning buffer UDP `socket2`) e interfacce native per piattaforma (`egui`/`eframe` `glow` su Windows, SwiftUI Liquid Glass su macOS 26+). I file non vengono mai caricati in RAM: vengono letti e scritti a blocchi configurabili (default 256 KiB) con code a backpressure controllata e calcolo SHA-256 in streaming.
+PearLink è scritto in Rust puro usando `quinn` per il trasporto QUIC (con pacing BBR e tuning buffer UDP `socket2`) e interfacce native per piattaforma (`egui`/`eframe` `glow` su Windows, SwiftUI Liquid Glass su macOS 26+). I file non vengono mai caricati in RAM: vengono letti e scritti a blocchi configurabili (default 256 KiB) con code a backpressure controllata e calcolo SHA-256 in streaming.
 
-**Peralink richiede privilegi di amministratore, port forwarding o servizi in background?**  
+**PearLink richiede privilegi di amministratore, port forwarding o servizi in background?**  
 No. Su Windows viene eseguito come singolo `.exe` portable senza installer, senza demoni in background e senza modifiche UPnP al router; l'unica richiesta può essere il normale prompt del Firewall di Windows per il traffico UDP. Su macOS viene eseguito come `.app` standalone (zero root, zero servizi in background): al primo avvio può mostrare il normale avviso Gatekeeper (firma ad-hoc senza Apple Developer ID a pagamento: autorizzabile da **Impostazioni di Sistema → Privacy e sicurezza → Apri comunque**) e il permesso di Rete Locale per i trasferimenti in LAN.
 
 **Perché una connessione può fallire su hotspot mobile o Wi-Fi aziendale?**  
-Poiché Peralink rifiuta di instradare silenziosamente i file attraverso server relay TURN terzi, alcuni CGNAT simmetrici o firewall restrittivi bloccano l'UDP hole-punching diretto. Passare almeno uno dei due peer su una normale connessione domestica/fibra di solito risolve il problema.
+Poiché PearLink rifiuta di instradare silenziosamente i file attraverso server relay TURN terzi, alcuni CGNAT simmetrici o firewall restrittivi bloccano l'UDP hole-punching diretto. Passare almeno uno dei due peer su una normale connessione domestica/fibra di solito risolve il problema.
 
 ---
 

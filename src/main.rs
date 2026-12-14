@@ -1,10 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use peralink::app::PeralinkApp;
-use peralink::config::{load_or_default, resolve_data_dir};
-use peralink::diagnostics::redact_sensitive;
-use peralink::network::{create_answer, create_offer, init_crypto};
-use peralink::transfer::{receive_file, send_file};
+use pearlink::app::PearLinkApp;
+use pearlink::config::{load_or_default, resolve_data_dir};
+use pearlink::diagnostics::redact_sensitive;
+use pearlink::network::{create_answer, create_offer, init_crypto};
+use pearlink::transfer::{receive_file, send_file};
 use eframe::egui;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
@@ -14,7 +14,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.is_empty() {
         let icon = std::sync::Arc::new(egui::IconData {
-            rgba: include_bytes!("../assets/peralink-icon-128.rgba").to_vec(),
+            rgba: include_bytes!("../assets/pearlink-icon-128.rgba").to_vec(),
             width: 128,
             height: 128,
         });
@@ -26,9 +26,9 @@ fn main() {
             ..Default::default()
         };
         let _ = eframe::run_native(
-            "Peralink",
+            "PearLink",
             options,
-            Box::new(|cc| Ok(Box::new(PeralinkApp::new(cc)))),
+            Box::new(|cc| Ok(Box::new(PearLinkApp::new(cc)))),
         );
         return;
     }

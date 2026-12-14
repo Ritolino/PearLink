@@ -273,7 +273,7 @@ final class AppModel {
 
     func exportDiagnostics() {
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "peralink-diagnostics.txt"
+        panel.nameFieldStringValue = "pearlink-diagnostics.txt"
         panel.allowedContentTypes = [.plainText]
         if panel.runModal() == .OK, let url = panel.url {
             let text = bridge?.exportDiagnostics() ?? ""

@@ -141,7 +141,7 @@ pub fn write_report(dir: &Path, data: &ReportData) -> Result<PathBuf> {
     let path = dir.join(filename);
 
     let mut out = String::new();
-    writeln!(out, "Peralink Spike Report")?;
+    writeln!(out, "PearLink Spike Report")?;
     writeln!(out, "Versione spike: {}", env!("CARGO_PKG_VERSION"))?;
     writeln!(out, "Motore: {}", data.engine)?;
     writeln!(out, "Ruolo: {}", data.role)?;

@@ -5,17 +5,17 @@
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
     <key>CFBundleDisplayName</key>
-    <string>Peralink</string>
+    <string>PearLink</string>
     <key>CFBundleExecutable</key>
-    <string>Peralink</string>
+    <string>PearLink</string>
     <key>CFBundleIconFile</key>
-    <string>peralink</string>
+    <string>pearlink</string>
     <key>CFBundleIdentifier</key>
-    <string>io.github.ritolino.peralink</string>
+    <string>io.github.ritolino.pearlink</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>Peralink</string>
+    <string>PearLink</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -31,6 +31,6 @@
     <key>NSHumanReadableCopyright</key>
     <string>Copyright (c) 2026 Ritolino (MIT OR Apache-2.0)</string>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>Peralink uses the local network to transfer files directly peer-to-peer with devices on the same Wi-Fi or LAN.</string>
+    <string>PearLink uses the local network to transfer files directly peer-to-peer with devices on the same Wi-Fi or LAN.</string>
 </dict>
 </plist>

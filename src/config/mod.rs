@@ -46,26 +46,26 @@ impl AppConfig {
     }
 }
 
-/// Resolves the macOS Application Support directory (`~/Library/Application Support/Peralink`),
-/// avoiding writing inside `Peralink.app/Contents/MacOS/` which would invalidate bundle signing.
+/// Resolves the macOS Application Support directory (`~/Library/Application Support/PearLink`),
+/// avoiding writing inside `PearLink.app/Contents/MacOS/` which would invalidate bundle signing.
 #[cfg(target_os = "macos")]
 pub fn resolve_data_dir() -> PathBuf {
     if let Some(home) = std::env::var_os("HOME") {
         let app_support = PathBuf::from(home)
             .join("Library")
             .join("Application Support")
-            .join("Peralink");
+            .join("PearLink");
         if ensure_writable(&app_support) {
             return app_support;
         }
     }
-    let fallback = std::env::temp_dir().join("Peralink");
+    let fallback = std::env::temp_dir().join("PearLink");
     let _ = ensure_writable(&fallback);
     fallback
 }
 
 /// Resolves the portable data directory (`Data\` next to exe), falling back to
-/// `%LOCALAPPDATA%\Peralink` if the executable directory is read-only.
+/// `%LOCALAPPDATA%\PearLink` if the executable directory is read-only.
 #[cfg(not(target_os = "macos"))]
 pub fn resolve_data_dir() -> PathBuf {
     if let Ok(exe) = std::env::current_exe() {
@@ -77,7 +77,7 @@ pub fn resolve_data_dir() -> PathBuf {
         }
     }
     if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
-        let fallback = PathBuf::from(local_app_data).join("Peralink");
+        let fallback = PathBuf::from(local_app_data).join("PearLink");
         if ensure_writable(&fallback) {
             return fallback;
         }
@@ -89,7 +89,7 @@ fn ensure_writable(dir: &Path) -> bool {
     if fs::create_dir_all(dir).is_err() {
         return false;
     }
-    let probe = dir.join(".peralink_write_probe");
+    let probe = dir.join(".pearlink_write_probe");
     if fs::write(&probe, b"ok").is_ok() {
         let _ = fs::remove_file(&probe);
         true
@@ -131,7 +131,7 @@ mod tests {
 
     #[test]
     fn config_roundtrip() {
-        let dir = std::env::temp_dir().join(format!("peralink_cfg_test_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("pearlink_cfg_test_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let mut cfg = AppConfig::with_data_dir(&dir);
         cfg.nickname = "Rito".to_string();
@@ -148,7 +148,7 @@ mod tests {
     fn macos_paths_use_app_support_and_downloads() {
         let data_dir = resolve_data_dir();
         assert!(
-            data_dir.ends_with("Library/Application Support/Peralink"),
+            data_dir.ends_with("Library/Application Support/PearLink"),
             "unexpected data_dir: {}",
             data_dir.display()
         );

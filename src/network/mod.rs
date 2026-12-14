@@ -17,8 +17,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use thiserror::Error;
 
-const PUNCH_PING: &[u8] = b"PERALINK_QPUNCH";
-const PUNCH_PONG: &[u8] = b"PERALINK_QPONG";
+const PUNCH_PING: &[u8] = b"PEARLINK_QPUNCH";
+const PUNCH_PONG: &[u8] = b"PEARLINK_QPONG";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConnectionKind {
@@ -169,7 +169,7 @@ impl OfferSession {
                     if flag.load(Ordering::Relaxed) {
                         break;
                     }
-                    let req = build_stun_binding_request(*b"PeraKeepQuic");
+                    let req = build_stun_binding_request(*b"PearKeepQuic");
                     let _ = sock.send_to(&req, addr);
                 }
             });
@@ -198,7 +198,7 @@ impl OfferSession {
         let conn = tokio::time::timeout(
             Duration::from_secs(15),
             endpoint
-                .connect(peer_addr, "peralink.local")
+                .connect(peer_addr, "pearlink.local")
                 .map_err(|_| NetworkError::HandshakeFailed)?,
         )
         .await
@@ -503,7 +503,7 @@ fn gather_srflx(socket: &StdUdpSocket, servers: &[String]) -> (Vec<SocketAddr>, 
     }
 
     let _ = socket.set_read_timeout(Some(Duration::from_millis(900)));
-    let tx_id: [u8; 12] = *b"PeralinkSTUN";
+    let tx_id: [u8; 12] = *b"PearLinkSTUN";
     let req = build_stun_binding_request(tx_id);
     for addr in &stun_addrs {
         let _ = socket.send_to(&req, addr);
@@ -567,7 +567,7 @@ async fn hole_punch_udp(
                 last_ping = Instant::now();
             } else if !active && last_keepalive.elapsed() >= Duration::from_secs(8) {
                 if let Some(addr) = stun_addrs.first() {
-                    let req = build_stun_binding_request(*b"PeraKeepQuic");
+                    let req = build_stun_binding_request(*b"PearKeepQuic");
                     let _ = socket.send_to(&req, addr);
                 }
                 last_keepalive = Instant::now();
@@ -626,7 +626,7 @@ fn sha256_hex(data: &[u8]) -> String {
 }
 
 fn generate_ephemeral_cert() -> Result<(CertificateDer<'static>, PrivatePkcs8KeyDer<'static>, String), NetworkError> {
-    let cert = rcgen::generate_simple_self_signed(vec!["peralink.local".to_string()])
+    let cert = rcgen::generate_simple_self_signed(vec!["pearlink.local".to_string()])
         .map_err(|_| NetworkError::TlsSetup)?;
     let cert_der = CertificateDer::from(cert.cert);
     let key_der = PrivatePkcs8KeyDer::from(cert.signing_key.serialize_der());

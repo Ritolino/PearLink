@@ -1,5 +1,5 @@
 import Foundation
-import PeralinkCore
+import PearLinkCore
 
 private final class CallbackBox: @unchecked Sendable {
     let handler: @Sendable (CoreEvent) -> Void
@@ -9,7 +9,7 @@ private final class CallbackBox: @unchecked Sendable {
     }
 }
 
-private let cEventTrampoline: PeralinkEventCallback = { ctx, rawJson in
+private let cEventTrampoline: PearLinkEventCallback = { ctx, rawJson in
     guard let ctx, let rawJson else { return }
     let box = Unmanaged<CallbackBox>.fromOpaque(ctx).takeUnretainedValue()
     let data = Data(bytes: rawJson, count: strlen(rawJson))
@@ -26,24 +26,24 @@ final class CoreBridge: @unchecked Sendable {
         let box = CallbackBox(onEvent)
         self.callbackBox = box
         self.callbackPtr = Unmanaged.passRetained(box).toOpaque()
-        self.handle = peralink_core_new(cEventTrampoline, callbackPtr)
+        self.handle = pearlink_core_new(cEventTrampoline, callbackPtr)
     }
 
     deinit {
         if let handle {
-            peralink_core_free(handle)
+            pearlink_core_free(handle)
         }
         Unmanaged<CallbackBox>.fromOpaque(callbackPtr).release()
     }
 
     static var coreVersion: String {
-        guard let ptr = peralink_core_version() else { return "1.0.0" }
+        guard let ptr = pearlink_core_version() else { return "1.0.0" }
         return String(cString: ptr)
     }
 
     func loadConfig() -> ConfigEnvelope? {
-        guard let handle, let raw = peralink_core_get_config_json(handle) else { return nil }
-        defer { peralink_string_free(raw) }
+        guard let handle, let raw = pearlink_core_get_config_json(handle) else { return nil }
+        defer { pearlink_string_free(raw) }
         let data = Data(bytes: raw, count: strlen(raw))
         return try? JSONDecoder().decode(ConfigEnvelope.self, from: data)
     }
@@ -55,20 +55,20 @@ final class CoreBridge: @unchecked Sendable {
               let json = String(data: data, encoding: .utf8)
         else { return false }
         return json.withCString { cStr in
-            peralink_core_save_config_json(handle, cStr)
+            pearlink_core_save_config_json(handle, cStr)
         }
     }
 
     func startOffer() {
         guard let handle else { return }
-        peralink_core_start_offer(handle)
+        pearlink_core_start_offer(handle)
     }
 
     func connectSender(filePath: String, answerCode: String) {
         guard let handle else { return }
         filePath.withCString { fPtr in
             answerCode.withCString { aPtr in
-                peralink_core_connect_sender(handle, fPtr, aPtr)
+                pearlink_core_connect_sender(handle, fPtr, aPtr)
             }
         }
     }
@@ -76,38 +76,38 @@ final class CoreBridge: @unchecked Sendable {
     func startReceive(offerCode: String) {
         guard let handle else { return }
         offerCode.withCString { oPtr in
-            peralink_core_start_receive(handle, oPtr)
+            pearlink_core_start_receive(handle, oPtr)
         }
     }
 
     func respondIncoming(accept: Bool) {
         guard let handle else { return }
-        peralink_core_respond_incoming(handle, accept)
+        pearlink_core_respond_incoming(handle, accept)
     }
 
     func pause() {
         guard let handle else { return }
-        peralink_core_pause(handle)
+        pearlink_core_pause(handle)
     }
 
     func resume() {
         guard let handle else { return }
-        peralink_core_resume(handle)
+        pearlink_core_resume(handle)
     }
 
     func cancel() {
         guard let handle else { return }
-        peralink_core_cancel(handle)
+        pearlink_core_cancel(handle)
     }
 
     func reset() {
         guard let handle else { return }
-        peralink_core_reset(handle)
+        pearlink_core_reset(handle)
     }
 
     func exportDiagnostics() -> String {
-        guard let handle, let raw = peralink_core_export_diagnostics(handle) else { return "" }
-        defer { peralink_string_free(raw) }
+        guard let handle, let raw = pearlink_core_export_diagnostics(handle) else { return "" }
+        defer { pearlink_string_free(raw) }
         return String(cString: raw)
     }
 }

@@ -88,7 +88,7 @@ pub enum UiEvent {
     UpdateChecked(updater::UpdateCheckState),
 }
 
-pub struct PeralinkApp {
+pub struct PearLinkApp {
     rt: tokio::runtime::Runtime,
     data_dir: PathBuf,
     cfg: AppConfig,
@@ -110,7 +110,7 @@ pub struct PeralinkApp {
     pub(super) update_state: updater::UpdateCheckState,
 }
 
-impl PeralinkApp {
+impl PearLinkApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let rt = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
@@ -123,13 +123,13 @@ impl PeralinkApp {
         apply_theme(&cc.egui_ctx, cfg.dark_mode);
         let (tx, rx) = mpsc::channel();
         let diag = DiagnosticLog::default();
-        diag.push("Peralink started");
+        diag.push("PearLink started");
         let logo_img = egui::ColorImage::from_rgba_unmultiplied(
             [128, 128],
-            include_bytes!("../../assets/peralink-icon-128.rgba"),
+            include_bytes!("../../assets/pearlink-icon-128.rgba"),
         );
         let logo_tex = cc.egui_ctx.load_texture(
-            "peralink_logo",
+            "pearlink_logo",
             logo_img,
             egui::TextureOptions::LINEAR,
         );
@@ -538,7 +538,7 @@ impl PeralinkApp {
 
 
 
-impl eframe::App for PeralinkApp {
+impl eframe::App for PearLinkApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.poll_events();
 

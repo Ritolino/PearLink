@@ -1,5 +1,5 @@
 [package]
-name = "peralink"
+name = "pearlink"
 version = "1.0.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
@@ -7,11 +7,11 @@ authors = ["Ritolino <230431388+Ritolino@users.noreply.github.com>"]
 description = "Portable, zero-server P2P desktop file transfer over QUIC with manual 2-code signaling"
 
 [lib]
-name = "peralink"
+name = "pearlink"
 crate-type = ["rlib", "staticlib"]
 
 [[bin]]
-name = "peralink"
+name = "pearlink"
 path = "src/main.rs"
 required-features = ["gui"]
 

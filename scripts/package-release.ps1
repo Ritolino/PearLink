@@ -14,17 +14,17 @@ try {
         throw "Unable to read version from Cargo.toml"
     }
 
-    $exe = "target\release\peralink.exe"
+    $exe = "target\release\pearlink.exe"
     if (-not (Test-Path $exe)) {
         throw "Release executable not found at $exe. Run 'cargo build --release' first."
     }
 
-    $pkgName = "Peralink-v$version-win-x64"
+    $pkgName = "PearLink-v$version-win-x64"
     $stageDir = Join-Path $OutDir $pkgName
     if (Test-Path $stageDir) { Remove-Item $stageDir -Recurse -Force }
     New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
 
-    Copy-Item $exe (Join-Path $stageDir "peralink.exe")
+    Copy-Item $exe (Join-Path $stageDir "pearlink.exe")
     foreach ($doc in @("README.md", "README.it.md", "LICENSE-MIT", "LICENSE-APACHE")) {
         if (Test-Path $doc) {
             Copy-Item $doc (Join-Path $stageDir $doc)
@@ -41,7 +41,7 @@ try {
 
     $sums = @(
         "$zipHash  $pkgName.zip"
-        "$exeHash  peralink.exe"
+        "$exeHash  pearlink.exe"
     )
     Set-Content -Path (Join-Path $OutDir "SHA256SUMS.txt") -Value $sums -Encoding UTF8
 

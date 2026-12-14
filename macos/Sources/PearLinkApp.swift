@@ -1,19 +1,19 @@
 import AppKit
 import SwiftUI
 
-final class PeralinkAppDelegate: NSObject, NSApplicationDelegate {
+final class PearLinkAppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true
     }
 }
 
 @main
-struct PeralinkMacApp: App {
-    @NSApplicationDelegateAdaptor(PeralinkAppDelegate.self) private var appDelegate
+struct PearLinkMacApp: App {
+    @NSApplicationDelegateAdaptor(PearLinkAppDelegate.self) private var appDelegate
     private var model = AppModel()
 
     var body: some Scene {
-        Window("Peralink", id: "main") {
+        Window("PearLink", id: "main") {
             RootView(model: model)
                 .frame(minWidth: 560, idealWidth: 560, minHeight: 720, idealHeight: 720)
         }

@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none" role="img" aria-label="Peralink symbol white">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none" role="img" aria-label="PearLink symbol dark mode">
   <defs>
-    <mask id="pear-mask-white" maskUnits="userSpaceOnUse">
+    <mask id="pear-mask-darkmode" maskUnits="userSpaceOnUse">
       <rect width="256" height="256" fill="#FFFFFF"/>
       <g transform="rotate(-26 128 154)">
         <path d="M 22 154 A 106 34 0 0 0 234 154" stroke="#000000" stroke-width="26" stroke-linecap="round" fill="none"/>
@@ -10,7 +10,7 @@
       <circle cx="153" cy="134" r="14" fill="#000000"/>
     </mask>
 
-    <mask id="orbit-back-mask-white" maskUnits="userSpaceOnUse">
+    <mask id="orbit-back-mask-darkmode" maskUnits="userSpaceOnUse">
       <rect width="256" height="256" fill="#FFFFFF"/>
       <path d="M 128 58
                C 104 58, 92 78, 88 103
@@ -23,14 +23,14 @@
     </mask>
   </defs>
 
-  <g mask="url(#orbit-back-mask-white)">
+  <g mask="url(#orbit-back-mask-darkmode)">
     <g transform="rotate(-26 128 154)">
-      <path d="M 234 154 A 106 34 0 0 0 22 154" stroke="#FFFFFF" stroke-width="11" stroke-linecap="round" fill="none"/>
+      <path d="M 234 154 A 106 34 0 0 0 22 154" stroke="#2979FF" stroke-width="11" stroke-linecap="round" fill="none"/>
     </g>
   </g>
 
-  <path d="M 123 59 C 122 46, 117 37, 108 32 C 104 30, 100 34, 103 38 C 110 44, 114 50, 116 60 Z" fill="#FFFFFF"/>
-  <path d="M 127 56 C 129 36, 149 20, 178 18 C 175 42, 156 58, 127 56 Z" fill="#FFFFFF"/>
+  <path d="M 123 59 C 122 46, 117 37, 108 32 C 104 30, 100 34, 103 38 C 110 44, 114 50, 116 60 Z" fill="#2979FF"/>
+  <path d="M 127 56 C 129 36, 149 20, 178 18 C 175 42, 156 58, 127 56 Z" fill="#2979FF"/>
 
   <path d="M 128 58
            C 104 58, 92 78, 88 103
@@ -39,9 +39,9 @@
            C 170 226, 196 206, 196 176
            C 196 144, 172 126, 168 103
            C 164 78, 152 58, 128 58 Z"
-        fill="#FFFFFF" mask="url(#pear-mask-white)"/>
+        fill="#2979FF" mask="url(#pear-mask-darkmode)"/>
 
   <g transform="rotate(-26 128 154)">
-    <path d="M 22 154 A 106 34 0 0 0 234 154" stroke="#FFFFFF" stroke-width="13" stroke-linecap="round" fill="none"/>
+    <path d="M 22 154 A 106 34 0 0 0 234 154" stroke="#2979FF" stroke-width="13" stroke-linecap="round" fill="none"/>
   </g>
 </svg>
