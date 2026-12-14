@@ -14,7 +14,7 @@
 
 ### Punti affinati nella suite vettoriale
 1. **Contrasto in Dark Mode:** nel mockup su sfondo scuro `#0A1628`, il blu `#0057FF` tende a impastarsi leggermente sui dettagli interni (nodi del link e parola `link`). Nei vettoriali dark (`*-darkmode.svg`, `*-lockup-dark.svg`) è stato introdotto **Pera Bright Blue (`#2979FF`)**, che mantiene il carattere del blu elettrico aumentando nettamente la leggibilità WCAG.
-2. **Leggibilità a micro-dimensioni (16–32 px):** l'anello orbitale sottile e il nodo interno si chiudono facilmente alle dimensioni delle favicon del browser. È stata quindi creata una variante dedicata e semplificata ([peralink-favicon.svg](file:///C:/Users/gabry/.gemini/antigravity/brain/56baa457-42b1-47cf-8928-3b18e39bbb44/peralink-brand/peralink-favicon.svg)) con tratti più spessi e senza orbita esterna.
+2. **Leggibilità a micro-dimensioni (16–32 px):** l'anello orbitale sottile e il nodo interno si chiudono facilmente alle dimensioni delle favicon del browser. È stata quindi creata una variante dedicata e semplificata ([peralink-favicon.svg](../assets/brand/peralink-favicon.svg)) con tratti più spessi e senza orbita esterna.
 3. **Ritagli trasparenti reali:** tutti i vettoriali usano `<mask>` reali anziché tracciati bianchi opachi, così il simbolo funziona perfettamente sopra qualsiasi sfondo, gradiente o foto.
 
 ---
@@ -38,7 +38,7 @@
 | **Ice Border** | `#E2EAF8` | `226, 234, 248` | Bordi sottili, divisori e contorni card |
 | **Pure White** | `#FFFFFF` | `255, 255, 255` | Sfondo primario Light Mode e versioni monocromatiche inverse |
 
-I CSS Custom Properties completi (Light + Dark) sono pronti in [peralink-tokens.css](file:///C:/Users/gabry/.gemini/antigravity/brain/56baa457-42b1-47cf-8928-3b18e39bbb44/peralink-brand/peralink-tokens.css).
+I CSS Custom Properties completi (Light + Dark) sono pronti in [peralink-tokens.css](../assets/brand/peralink-tokens.css).
 
 ---
 
@@ -56,25 +56,25 @@ I CSS Custom Properties completi (Light + Dark) sono pronti in [peralink-tokens.
 - **Dimensioni minime:**
   - Lockup orizzontale completo: minimo `140px` di larghezza.
   - Pittogramma standard: minimo `28px` di larghezza.
-  - Sotto i `28px` (`16px`–`24px`, es. tab browser): usare esclusivamente [peralink-favicon.svg](file:///C:/Users/gabry/.gemini/antigravity/brain/56baa457-42b1-47cf-8928-3b18e39bbb44/peralink-brand/peralink-favicon.svg).
+  - Sotto i `28px` (`16px`–`24px`, es. tab browser): usare esclusivamente [peralink-favicon.svg](../assets/brand/peralink-favicon.svg).
 - **Da evitare:** non deformare le proporzioni, non cambiare il colore separato tra `Pera` e `link` invertendoli su sfondo bianco, non applicare ombre portate pesanti direttamente sul pittogramma.
 
 ---
 
 ## 6. Pacchetto file generati
 
-Tutti i file sono raccolti nella cartella [peralink-brand](file:///C:/Users/gabry/.gemini/antigravity/brain/56baa457-42b1-47cf-8928-3b18e39bbb44/peralink-brand):
+Tutti i file sono raccolti nella cartella [peralink-brand](../assets/brand):
 
-- **Scheda interattiva di anteprima:** [peralink-brand-sheet.html](file:///C:/Users/gabry/.gemini/antigravity/brain/56baa457-42b1-47cf-8928-3b18e39bbb44/peralink-brand/peralink-brand-sheet.html)
-- **Design Tokens CSS:** [peralink-tokens.css](file:///C:/Users/gabry/.gemini/antigravity/brain/56baa457-42b1-47cf-8928-3b18e39bbb44/peralink-brand/peralink-tokens.css)
+- **Scheda interattiva di anteprima:** [peralink-brand-sheet.html](../assets/brand/peralink-brand-sheet.html)
+- **Design Tokens CSS:** [peralink-tokens.css](../assets/brand/peralink-tokens.css)
 - **Lockup orizzontali:**
-  - [peralink-lockup-light.svg](file:///C:/Users/gabry/.gemini/antigravity/brain/56baa457-42b1-47cf-8928-3b18e39bbb44/peralink-brand/peralink-lockup-light.svg)
-  - [peralink-lockup-dark.svg](file:///C:/Users/gabry/.gemini/antigravity/brain/56baa457-42b1-47cf-8928-3b18e39bbb44/peralink-brand/peralink-lockup-dark.svg)
+  - [peralink-lockup-light.svg](../assets/brand/peralink-lockup-light.svg)
+  - [peralink-lockup-dark.svg](../assets/brand/peralink-lockup-dark.svg)
 - **Pittogrammi standalone:**
-  - [peralink-mark-blue.svg](file:///C:/Users/gabry/.gemini/antigravity/brain/56baa457-42b1-47cf-8928-3b18e39bbb44/peralink-brand/peralink-mark-blue.svg)
-  - [peralink-mark-white.svg](file:///C:/Users/gabry/.gemini/antigravity/brain/56baa457-42b1-47cf-8928-3b18e39bbb44/peralink-brand/peralink-mark-white.svg)
-  - [peralink-mark-darkmode.svg](file:///C:/Users/gabry/.gemini/antigravity/brain/56baa457-42b1-47cf-8928-3b18e39bbb44/peralink-brand/peralink-mark-darkmode.svg)
+  - [peralink-mark-blue.svg](../assets/brand/peralink-mark-blue.svg)
+  - [peralink-mark-white.svg](../assets/brand/peralink-mark-white.svg)
+  - [peralink-mark-darkmode.svg](../assets/brand/peralink-mark-darkmode.svg)
 - **App Icon & Favicon:**
-  - [peralink-icon-blue.svg](file:///C:/Users/gabry/.gemini/antigravity/brain/56baa457-42b1-47cf-8928-3b18e39bbb44/peralink-brand/peralink-icon-blue.svg)
-  - [peralink-icon-light.svg](file:///C:/Users/gabry/.gemini/antigravity/brain/56baa457-42b1-47cf-8928-3b18e39bbb44/peralink-brand/peralink-icon-light.svg)
-  - [peralink-favicon.svg](file:///C:/Users/gabry/.gemini/antigravity/brain/56baa457-42b1-47cf-8928-3b18e39bbb44/peralink-brand/peralink-favicon.svg)
+  - [peralink-icon-blue.svg](../assets/brand/peralink-icon-blue.svg)
+  - [peralink-icon-light.svg](../assets/brand/peralink-icon-light.svg)
+  - [peralink-favicon.svg](../assets/brand/peralink-favicon.svg)

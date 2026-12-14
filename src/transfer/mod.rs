@@ -1,6 +1,6 @@
 use crate::config::{MAX_CHUNK_SIZE, MIN_CHUNK_SIZE};
 use crate::storage::manifest::{
-    compute_quick_sig, find_resumable_dest, manifest_path, save_manifest, TransferManifest,
+    compute_quick_sig, find_resumable_dest, manifest_path, save_manifest_async, TransferManifest,
     MANIFEST_VERSION,
 };
 use crate::storage::{available_disk_bytes, part_path, sanitize_filename, unique_dest_path};
@@ -10,10 +10,10 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use thiserror::Error;
 use tokio::fs::{File, OpenOptions};
-use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt, BufWriter};
+use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt, BufReader, BufWriter};
 use tokio::sync::Notify;
 
 #[derive(Debug, Default)]
@@ -59,7 +59,7 @@ pub const FRAME_CONTROL: u8 = 0x01;
 pub const FRAME_CHUNK: u8 = 0x02;
 pub const CHUNK_HEADER_LEN: usize = 16 + 8 + 8 + 4;
 pub const MAX_FRAME_LEN: usize = CHUNK_HEADER_LEN + MAX_CHUNK_SIZE;
-const MANIFEST_SYNC_INTERVAL_CHUNKS: u64 = 32;
+const MANIFEST_SYNC_INTERVAL: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Error)]
 pub enum TransferError {
@@ -330,6 +330,7 @@ where
         _ => return Err(TransferError::InvalidProtocol),
     }
 
+    let mut reader = BufReader::with_capacity(2 * 1024 * 1024, file);
     let mut frame_buf = Vec::with_capacity(CHUNK_HEADER_LEN + chunk_size);
     let mut session_sent: u64 = 0;
     let start = Instant::now();
@@ -342,7 +343,7 @@ where
         if ctrl.is_cancelled() {
             return Err(TransferError::Cancelled);
         }
-        let n = file.read(&mut read_buf).await?;
+        let n = reader.read(&mut read_buf).await?;
         if n == 0 {
             break;
         }
@@ -530,7 +531,7 @@ where
 
     let mut file = OpenOptions::new().write(true).open(&part).await?;
     file.seek(std::io::SeekFrom::Start(expected_offset)).await?;
-    let mut writer = BufWriter::with_capacity(256 * 1024, file);
+    let mut writer = BufWriter::with_capacity(2 * 1024 * 1024, file);
 
     let mut manifest = TransferManifest {
         version: MANIFEST_VERSION,
@@ -541,10 +542,11 @@ where
         chunks_done: expected_index,
     };
     if !manifest.quick_sig.is_empty() {
-        let _ = save_manifest(&mpath, &manifest);
+        let _ = save_manifest_async(&mpath, &manifest).await;
     }
 
     let start = Instant::now();
+    let mut last_manifest_sync = Instant::now();
     let mut session_received: u64 = 0;
     let expected_sha: String;
 
@@ -554,7 +556,7 @@ where
             let _ = writer.flush().await;
             if !manifest.quick_sig.is_empty() {
                 manifest.chunks_done = expected_index;
-                let _ = save_manifest(&mpath, &manifest);
+                let _ = save_manifest_async(&mpath, &manifest).await;
             }
             return Err(TransferError::Cancelled);
         }
@@ -578,11 +580,12 @@ where
                 on_progress(expected_offset, total_size);
 
                 if !manifest.quick_sig.is_empty()
-                    && expected_index % MANIFEST_SYNC_INTERVAL_CHUNKS == 0
+                    && last_manifest_sync.elapsed() >= MANIFEST_SYNC_INTERVAL
                 {
                     writer.flush().await?;
                     manifest.chunks_done = expected_index;
-                    let _ = save_manifest(&mpath, &manifest);
+                    let _ = save_manifest_async(&mpath, &manifest).await;
+                    last_manifest_sync = Instant::now();
                 }
             }
             Some((FRAME_CONTROL, ctrl)) => {
@@ -601,7 +604,7 @@ where
                 let _ = writer.flush().await;
                 if !manifest.quick_sig.is_empty() {
                     manifest.chunks_done = expected_index;
-                    let _ = save_manifest(&mpath, &manifest);
+                    let _ = save_manifest_async(&mpath, &manifest).await;
                 }
                 return Err(TransferError::Transport(
                     "Connection interrupted before end of file".to_string(),

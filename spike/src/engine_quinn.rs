@@ -20,8 +20,8 @@ use crate::report::CandidateCounts;
 
 pub const ENGINE_QUINN: &str = "quinn";
 const STUN_SERVERS: &[&str] = &["stun.l.google.com:19302", "stun.cloudflare.com:3478"];
-const PUNCH_PING: &[u8] = b"DROPLINK_QPUNCH";
-const PUNCH_PONG: &[u8] = b"DROPLINK_QPONG";
+const PUNCH_PING: &[u8] = b"PERALINK_QPUNCH";
+const PUNCH_PONG: &[u8] = b"PERALINK_QPONG";
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct QuinnDescriptor {
@@ -87,7 +87,7 @@ fn compute_quinn_sas(fp_a: &str, fp_b: &str) -> String {
 }
 
 fn generate_ephemeral_cert() -> Result<(CertificateDer<'static>, PrivatePkcs8KeyDer<'static>, String)> {
-    let cert = rcgen::generate_simple_self_signed(vec!["droplink.local".to_string()])
+    let cert = rcgen::generate_simple_self_signed(vec!["peralink.local".to_string()])
         .context("Errore generazione certificato TLS")?;
     let cert_der = CertificateDer::from(cert.cert);
     let key_der = PrivatePkcs8KeyDer::from(cert.signing_key.serialize_der());
@@ -206,7 +206,7 @@ impl QuinnOfferWaiter {
 
         let conn = tokio::time::timeout(
             Duration::from_secs(15),
-            endpoint.connect(peer_addr, "droplink.local")?,
+            endpoint.connect(peer_addr, "peralink.local")?,
         )
         .await
         .map_err(|_| anyhow::anyhow!("Timeout handshake QUIC TLS 1.3 ({punch_stats})"))??;

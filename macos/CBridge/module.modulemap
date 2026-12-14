@@ -1,0 +1,4 @@
+module PeralinkCore {
+    header "peralink_core.h"
+    export *
+}

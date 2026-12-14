@@ -36,9 +36,9 @@ fn primary_button(ui: &mut egui::Ui, enabled: bool, label: &str) -> egui::Respon
     let accent = accent_color(ui);
     let btn = egui::Button::new(
         egui::RichText::new(label)
-            .size(14.5)
+            .size(15.0)
             .strong()
-            .color(egui::Color32::WHITE),
+            .color(egui::Color32::from_rgb(245, 248, 255)),
     )
     .fill(if enabled {
         accent
@@ -141,9 +141,9 @@ impl PeralinkApp {
 
         let send_btn = egui::Button::new(
             egui::RichText::new("📤   Send a file")
-                .size(16.5)
+                .size(17.0)
                 .strong()
-                .color(egui::Color32::WHITE),
+                .color(egui::Color32::from_rgb(245, 248, 255)),
         )
         .fill(accent_color(ui))
         .stroke(egui::Stroke::NONE)
@@ -160,7 +160,7 @@ impl PeralinkApp {
         ui.add_space(10.0);
 
         let recv_btn = egui::Button::new(
-            egui::RichText::new("📥   Receive a file").size(16.5).strong(),
+            egui::RichText::new("📥   Receive a file").size(17.0).strong(),
         )
         .corner_radius(12.0);
 
@@ -518,6 +518,7 @@ impl PeralinkApp {
             total,
             display_speed_mb,
             display_eta_secs,
+            baseline_initialized,
             is_sender,
             ..
         } = &self.phase
@@ -533,6 +534,7 @@ impl PeralinkApp {
         let total = *total;
         let speed_mb = *display_speed_mb;
         let eta_secs = *display_eta_secs;
+        let waiting_confirm = *is_sender && !*baseline_initialized;
         let is_sender = *is_sender;
         let paused = self.control.as_ref().is_some_and(|c| c.is_paused());
 
@@ -544,7 +546,9 @@ impl PeralinkApp {
 
         card_frame(ui).show(ui, |ui| {
             ui.set_width(ui.available_width());
-            let dir_label = if paused {
+            let dir_label = if waiting_confirm {
+                "Waiting for receiver confirmation"
+            } else if paused {
                 "Paused"
             } else if is_sender {
                 "Sending"
@@ -557,6 +561,40 @@ impl PeralinkApp {
             if !peer_nick.trim().is_empty() {
                 ui.label(format!("Peer: {peer_nick}"));
             }
+
+            if waiting_confirm {
+                ui.label(
+                    egui::RichText::new(format!("Connection: {conn_label}"))
+                        .small()
+                        .weak(),
+                );
+                ui.label(
+                    egui::RichText::new(format!("Verification code (SAS): {sas_code}"))
+                        .strong()
+                        .color(SUCCESS),
+                );
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label("Waiting for the receiver to accept the transfer...");
+                });
+                ui.add_space(12.0);
+                if let Some(ctrl) = &self.control {
+                    ui.scope(|ui| {
+                        let vis = &mut ui.visuals_mut().widgets.hovered;
+                        vis.bg_fill = DANGER;
+                        vis.weak_bg_fill = DANGER;
+                        vis.bg_stroke = egui::Stroke::new(1.0, DANGER);
+                        vis.fg_stroke = egui::Stroke::new(1.0, egui::Color32::WHITE);
+
+                        if ui.button("✕  Cancel").clicked() {
+                            ctrl.cancel();
+                        }
+                    });
+                }
+                return;
+            }
+
             ui.label(
                 egui::RichText::new(format!("Connection: {conn_label}  •  SAS: {sas_code}"))
                     .small()
@@ -566,7 +604,7 @@ impl PeralinkApp {
 
             ui.horizontal(|ui| {
                 ui.add_sized(
-                    egui::vec2(40.0, 14.0),
+                    egui::vec2(44.0, 18.0),
                     egui::Label::new(
                         egui::RichText::new(format!("{:.0}%", frac * 100.0)).strong(),
                     )
@@ -803,7 +841,7 @@ impl PeralinkApp {
                     );
                     let active = self.cfg.dark_mode == *val;
                     let text_color = if active {
-                        egui::Color32::WHITE
+                        egui::Color32::from_rgb(245, 248, 255)
                     } else if resp.hovered() {
                         ui.visuals().strong_text_color()
                     } else {
@@ -813,7 +851,7 @@ impl PeralinkApp {
                         cell_rect.center(),
                         egui::Align2::CENTER_CENTER,
                         *label,
-                        egui::FontId::proportional(13.5),
+                        egui::FontId::proportional(14.0),
                         text_color,
                     );
                     if resp.clicked() {

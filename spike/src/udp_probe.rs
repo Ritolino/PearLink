@@ -16,8 +16,8 @@ use crate::report::format_utc_timestamp;
 
 const PROBE_PREFIX: &str = "DLP1-";
 const STUN_ENDPOINTS: &[&str] = &["stun.l.google.com:19302", "stun.cloudflare.com:3478"];
-const PING_PAYLOAD: &[u8] = b"DROPLINK_PING";
-const PONG_PAYLOAD: &[u8] = b"DROPLINK_PONG";
+const PING_PAYLOAD: &[u8] = b"PERALINK_PING";
+const PONG_PAYLOAD: &[u8] = b"PERALINK_PONG";
 
 #[derive(Debug, Serialize, Deserialize)]
 struct ProbePayload {
@@ -254,7 +254,7 @@ where
 
     let report_path = base_dir.join(format!("report-probe-{}.txt", format_utc_timestamp()));
     let report = format!(
-        "DropLink UDP Probe Report\nEsito: {verdict}\nNAT locale: {nat_kind}\nPING inviati ok: {tx_ok}\nErrori send_to: {tx_err}\nPING ricevuti: {rx_ping}\nPONG ricevuti: {rx_pong}\n\nManda questo file all'altro su WhatsApp\n"
+        "Peralink UDP Probe Report\nEsito: {verdict}\nNAT locale: {nat_kind}\nPING inviati ok: {tx_ok}\nErrori send_to: {tx_err}\nPING ricevuti: {rx_ping}\nPONG ricevuti: {rx_pong}\n\nManda questo file all'altro su WhatsApp\n"
     );
     if let Err(e) = std::fs::write(&report_path, report) {
         eprintln!("Avviso: impossibile salvare report probe: {e}");

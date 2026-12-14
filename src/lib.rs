@@ -1,6 +1,9 @@
+#[cfg(feature = "gui")]
 pub mod app;
 pub mod config;
 pub mod diagnostics;
+#[cfg(feature = "ffi")]
+pub mod ffi;
 pub mod network;
 pub mod signaling;
 pub mod storage;

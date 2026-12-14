@@ -301,11 +301,32 @@ fn tuned_transport_config() -> TransportConfig {
     let mut tc = TransportConfig::default();
     tc.max_concurrent_uni_streams(0_u8.into());
     tc.keep_alive_interval(Some(Duration::from_secs(5)));
-    // Wider flow-control windows so high-bandwidth home fiber isn't capped by 1-2 MiB defaults.
-    tc.receive_window(VarInt::from_u32(16 * 1024 * 1024));
-    tc.stream_receive_window(VarInt::from_u32(8 * 1024 * 1024));
-    tc.send_window(16 * 1024 * 1024);
+    tc.congestion_controller_factory(Arc::new(quinn::congestion::BbrConfig::default()));
+    // Wider flow-control windows so Gigabit LAN and high-bandwidth fiber aren't capped.
+    tc.receive_window(VarInt::from_u32(32 * 1024 * 1024));
+    tc.stream_receive_window(VarInt::from_u32(16 * 1024 * 1024));
+    tc.send_window(32 * 1024 * 1024);
     tc
+}
+
+fn tune_udp_buffers(socket: &StdUdpSocket) {
+    let sock_ref = socket2::SockRef::from(socket);
+    const SIZES: [usize; 4] = [
+        8 * 1024 * 1024,
+        4 * 1024 * 1024,
+        2 * 1024 * 1024,
+        1024 * 1024,
+    ];
+    for sz in SIZES {
+        if sock_ref.set_recv_buffer_size(sz).is_ok() {
+            break;
+        }
+    }
+    for sz in SIZES {
+        if sock_ref.set_send_buffer_size(sz).is_ok() {
+            break;
+        }
+    }
 }
 
 fn bind_and_stun(
@@ -314,6 +335,7 @@ fn bind_and_stun(
 ) -> Result<(StdUdpSocket, Vec<SocketAddr>, SocketAddr, Option<SocketAddr>), NetworkError> {
     let local_ip = find_outbound_local_ip().unwrap_or(IpAddr::V4([127, 0, 0, 1].into()));
     let socket = StdUdpSocket::bind(SocketAddr::new(local_ip, 0))?;
+    tune_udp_buffers(&socket);
     let priv_ep = socket.local_addr()?;
     let (stun_addrs, pub_ep) = if stun_enabled {
         gather_srflx(&socket, stun_servers)
@@ -324,9 +346,94 @@ fn bind_and_stun(
 }
 
 fn find_outbound_local_ip() -> std::io::Result<IpAddr> {
+    #[cfg(target_os = "macos")]
+    if let Some(eth_ip) = find_preferred_ethernet_ipv4() {
+        return Ok(eth_ip);
+    }
+
     let probe = StdUdpSocket::bind("0.0.0.0:0")?;
     probe.connect("1.1.1.1:80")?;
     Ok(probe.local_addr()?.ip())
+}
+
+#[cfg(target_os = "macos")]
+fn find_preferred_ethernet_ipv4() -> Option<IpAddr> {
+    use std::collections::HashMap;
+    use std::ffi::CStr;
+    use std::net::Ipv4Addr;
+
+    let mut active_v4: HashMap<String, Ipv4Addr> = HashMap::new();
+    let mut ifap: *mut libc::ifaddrs = std::ptr::null_mut();
+    if unsafe { libc::getifaddrs(&mut ifap) } != 0 || ifap.is_null() {
+        return None;
+    }
+
+    let mut cur = ifap;
+    while !cur.is_null() {
+        let ifa = unsafe { &*cur };
+        cur = ifa.ifa_next;
+
+        let flags = ifa.ifa_flags as i32;
+        if (flags & libc::IFF_UP) == 0 || (flags & libc::IFF_RUNNING) == 0 {
+            continue;
+        }
+        if ifa.ifa_name.is_null() || ifa.ifa_addr.is_null() {
+            continue;
+        }
+        let sa_family = unsafe { (*ifa.ifa_addr).sa_family as i32 };
+        if sa_family != libc::AF_INET {
+            continue;
+        }
+        let sin = unsafe { &*(ifa.ifa_addr as *const libc::sockaddr_in) };
+        let ip = Ipv4Addr::from(u32::from_be(sin.sin_addr.s_addr));
+        if ip.is_loopback() || ip.is_link_local() || ip.is_unspecified() {
+            continue;
+        }
+        if let Ok(name) = unsafe { CStr::from_ptr(ifa.ifa_name) }.to_str() {
+            active_v4.entry(name.to_string()).or_insert(ip);
+        }
+    }
+    unsafe { libc::freeifaddrs(ifap) };
+
+    if active_v4.is_empty() {
+        return None;
+    }
+
+    let output = std::process::Command::new("/usr/sbin/networksetup")
+        .arg("-listallhardwareports")
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let mut current_port_is_wired = false;
+    for line in stdout.lines() {
+        let trimmed = line.trim();
+        if let Some(port_name) = trimmed.strip_prefix("Hardware Port:") {
+            let lower = port_name.trim().to_ascii_lowercase();
+            current_port_is_wired = (lower.contains("ethernet") || lower.contains("lan"))
+                && !lower.contains("wi-fi")
+                && !lower.contains("wifi")
+                && !lower.contains("airport")
+                && !lower.contains("bridge")
+                && !lower.contains("bluetooth");
+        } else if let Some(dev) = trimmed.strip_prefix("Device:") {
+            if current_port_is_wired {
+                let dev_name = dev.trim();
+                if let Some(&ip) = active_v4.get(dev_name) {
+                    if let Ok(probe) = StdUdpSocket::bind(SocketAddr::new(IpAddr::V4(ip), 0)) {
+                        if probe.connect("1.1.1.1:80").is_ok() {
+                            return Some(IpAddr::V4(ip));
+                        }
+                    }
+                }
+            }
+            current_port_is_wired = false;
+        }
+    }
+    None
 }
 
 fn build_stun_binding_request(tx_id: [u8; 12]) -> [u8; 20] {
@@ -478,7 +585,13 @@ async fn hole_punch_udp(
                 } else if data == PUNCH_PONG {
                     rx_pong += 1;
                     active = true;
-                    confirmed = Some(src);
+                    let keep_lan = matches!(
+                        confirmed,
+                        Some(prev) if classify_addr(prev) == ConnectionKind::LocalNetwork
+                    ) && classify_addr(src) != ConnectionKind::LocalNetwork;
+                    if !keep_lan {
+                        confirmed = Some(src);
+                    }
                 }
                 if confirmed.is_some() && rx_pong > 0 && both_ok_since.is_none() {
                     both_ok_since = Some(Instant::now());
@@ -596,4 +709,16 @@ fn build_pinned_client_config(expected_fp: &str) -> Result<ClientConfig, Network
     let mut cfg = ClientConfig::new(Arc::new(quic_cfg));
     cfg.transport_config(Arc::new(tuned_transport_config()));
     Ok(cfg)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn outbound_local_ip_succeeds_and_is_not_loopback() {
+        let ip = find_outbound_local_ip().expect("find_outbound_local_ip");
+        assert!(!ip.is_loopback());
+    }
 }
