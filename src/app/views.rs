@@ -1,13 +1,27 @@
 use super::updater::{UpdateCheckState, GITHUB_REPO_URL};
-use super::{apply_theme, copy_clipboard, read_clipboard, DropLinkApp, Screen, TransferPhase};
+use super::{apply_theme, copy_clipboard, read_clipboard, PeralinkApp, Screen, TransferPhase};
 use eframe::egui;
 use std::path::Path;
 
-const ACCENT: egui::Color32 = egui::Color32::from_rgb(10, 92, 232);
-fn accent_soft() -> egui::Color32 {
-    egui::Color32::from_rgba_unmultiplied(10, 92, 232, 34)
+const SUCCESS: egui::Color32 = egui::Color32::from_rgb(16, 185, 129);
+const WARNING: egui::Color32 = egui::Color32::from_rgb(245, 158, 11);
+const DANGER: egui::Color32 = egui::Color32::from_rgb(239, 68, 68);
+
+fn accent_color(ui: &egui::Ui) -> egui::Color32 {
+    if ui.visuals().dark_mode {
+        egui::Color32::from_rgb(41, 121, 255)
+    } else {
+        egui::Color32::from_rgb(0, 87, 255)
+    }
 }
-const SUCCESS: egui::Color32 = egui::Color32::from_rgb(52, 199, 89);
+
+fn accent_soft(ui: &egui::Ui) -> egui::Color32 {
+    if ui.visuals().dark_mode {
+        egui::Color32::from_rgba_unmultiplied(41, 121, 255, 34)
+    } else {
+        egui::Color32::from_rgba_unmultiplied(0, 87, 255, 34)
+    }
+}
 
 fn section_label(ui: &mut egui::Ui, text: &str) {
     ui.label(
@@ -19,6 +33,7 @@ fn section_label(ui: &mut egui::Ui, text: &str) {
 }
 
 fn primary_button(ui: &mut egui::Ui, enabled: bool, label: &str) -> egui::Response {
+    let accent = accent_color(ui);
     let btn = egui::Button::new(
         egui::RichText::new(label)
             .size(14.5)
@@ -26,7 +41,7 @@ fn primary_button(ui: &mut egui::Ui, enabled: bool, label: &str) -> egui::Respon
             .color(egui::Color32::WHITE),
     )
     .fill(if enabled {
-        ACCENT
+        accent
     } else {
         egui::Color32::from_rgb(65, 68, 92)
     })
@@ -46,7 +61,7 @@ fn card_frame(ui: &egui::Ui) -> egui::Frame {
         .inner_margin(egui::Margin::same(14))
 }
 
-impl DropLinkApp {
+impl PeralinkApp {
     pub(super) fn render_root(&mut self, ui: &mut egui::Ui) {
         self.render_header(ui);
         ui.add_space(10.0);
@@ -64,8 +79,8 @@ impl DropLinkApp {
                 if let Some((msg, _)) = &self.status_toast {
                     ui.add_space(12.0);
                     egui::Frame::NONE
-                        .fill(accent_soft())
-                        .stroke(egui::Stroke::new(1.0, ACCENT))
+                        .fill(accent_soft(ui))
+                        .stroke(egui::Stroke::new(1.0, accent_color(ui)))
                         .corner_radius(10.0)
                         .inner_margin(egui::Margin::symmetric(12, 8))
                         .show(ui, |ui| {
@@ -82,7 +97,7 @@ impl DropLinkApp {
             ui.add_space(6.0);
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
-                ui.heading(egui::RichText::new("DropLink").strong());
+                ui.heading(egui::RichText::new("Peralink").strong());
                 ui.label(
                     egui::RichText::new(format!(
                         "Version {} • Direct P2P",
@@ -130,7 +145,7 @@ impl DropLinkApp {
                 .strong()
                 .color(egui::Color32::WHITE),
         )
-        .fill(ACCENT)
+        .fill(accent_color(ui))
         .stroke(egui::Stroke::NONE)
         .corner_radius(12.0);
 
@@ -167,12 +182,12 @@ impl DropLinkApp {
         let is_hovering_file = ui.ctx().input(|i| !i.raw.hovered_files.is_empty());
         let is_hovered = ui.rect_contains_pointer(rect);
         let border_color = if is_hovering_file || is_hovered {
-            ACCENT
+            accent_color(ui)
         } else {
             ui.visuals().widgets.noninteractive.bg_stroke.color
         };
         let fill_color = if is_hovering_file {
-            accent_soft()
+            accent_soft(ui)
         } else {
             ui.visuals().extreme_bg_color
         };
@@ -457,7 +472,7 @@ impl DropLinkApp {
                                 "Auto-resume available from {}",
                                 format_bytes(offset)
                             ))
-                            .color(ACCENT)
+                            .color(accent_color(ui))
                             .strong(),
                         );
                     }
@@ -560,7 +575,7 @@ impl DropLinkApp {
                 ui.add(
                     egui::ProgressBar::new(frac)
                         .desired_height(10.0)
-                        .fill(ACCENT)
+                        .fill(accent_color(ui))
                         .animate(false),
                 );
             });
@@ -587,10 +602,9 @@ impl DropLinkApp {
                     // Pause / Resume button with yellow/amber hover & clean monochrome icon
                     ui.scope(|ui| {
                         let vis = &mut ui.visuals_mut().widgets.hovered;
-                        vis.bg_fill = egui::Color32::from_rgb(205, 145, 0);
-                        vis.weak_bg_fill = egui::Color32::from_rgb(205, 145, 0);
-                        vis.bg_stroke =
-                            egui::Stroke::new(1.0, egui::Color32::from_rgb(245, 185, 0));
+                        vis.bg_fill = WARNING;
+                        vis.weak_bg_fill = WARNING;
+                        vis.bg_stroke = egui::Stroke::new(1.0, WARNING);
                         vis.fg_stroke = egui::Stroke::new(1.0, egui::Color32::WHITE);
 
                         if paused {
@@ -605,10 +619,9 @@ impl DropLinkApp {
                     // Cancel button with red hover
                     ui.scope(|ui| {
                         let vis = &mut ui.visuals_mut().widgets.hovered;
-                        vis.bg_fill = egui::Color32::from_rgb(205, 48, 62);
-                        vis.weak_bg_fill = egui::Color32::from_rgb(205, 48, 62);
-                        vis.bg_stroke =
-                            egui::Stroke::new(1.0, egui::Color32::from_rgb(240, 75, 90));
+                        vis.bg_fill = DANGER;
+                        vis.weak_bg_fill = DANGER;
+                        vis.bg_stroke = egui::Stroke::new(1.0, DANGER);
                         vis.fg_stroke = egui::Stroke::new(1.0, egui::Color32::WHITE);
 
                         if ui.button("✕  Cancel").clicked() {
@@ -753,11 +766,12 @@ impl DropLinkApp {
             .position(|(_, v)| *v == self.cfg.dark_mode)
             .unwrap_or(0);
         let anim_idx = ui.ctx().animate_value_with_time(
-            egui::Id::new("droplink_theme_slider"),
+            ui.make_persistent_id("peralink_theme_slider"),
             target_idx as f32,
             0.18,
         );
 
+        let accent = accent_color(ui);
         egui::Frame::NONE
             .fill(ui.visuals().extreme_bg_color)
             .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
@@ -775,7 +789,7 @@ impl DropLinkApp {
                     egui::pos2(track_rect.left() + anim_idx * col_w, track_rect.top()),
                     egui::vec2(col_w, height),
                 );
-                ui.painter().rect_filled(pill_rect, 7.0, ACCENT);
+                ui.painter().rect_filled(pill_rect, 7.0, accent);
 
                 for (idx, (label, val)) in opts.iter().enumerate() {
                     let cell_rect = egui::Rect::from_min_size(
@@ -784,7 +798,7 @@ impl DropLinkApp {
                     );
                     let resp = ui.interact(
                         cell_rect,
-                        ui.id().with(("theme_opt", idx)),
+                        ui.scope_id().with(("theme_opt", idx)),
                         egui::Sense::click(),
                     );
                     let active = self.cfg.dark_mode == *val;
@@ -849,7 +863,7 @@ impl DropLinkApp {
             ui.horizontal(|ui| {
                 if ui.button("Export redacted diagnostics log").clicked() {
                     if let Some(path) = rfd::FileDialog::new()
-                        .set_file_name("droplink-diagnostics.txt")
+                        .set_file_name("peralink-diagnostics.txt")
                         .save_file()
                     {
                         let content = self.diag.export_text();
@@ -909,7 +923,7 @@ impl DropLinkApp {
                             egui::RichText::new(format!("Update available: {version}"))
                                 .small()
                                 .strong()
-                                .color(ACCENT),
+                                .color(accent_color(ui)),
                         );
                         if ui.button("Open release page").clicked() {
                             ui.ctx().open_url(egui::OpenUrl::new_tab(url));

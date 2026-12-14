@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Peralink — Brand Style &amp; Vector Showcase</title>
+  <link rel="icon" type="image/svg+xml" href="./peralink-favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./peralink-tokens.css" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: var(--pl-font-body);
+      background: var(--pl-bg);
+      color: var(--pl-text-primary);
+      line-height: 1.55;
+      padding: 40px 24px 80px;
+    }
+    .container {
+      max-width: 1080px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 48px;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 16px;
+      padding-bottom: 24px;
+      border-bottom: 1px solid var(--pl-border);
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: var(--pl-radius-pill);
+      background: var(--pl-blue-tint);
+      color: var(--pl-blue-primary);
+      font-family: var(--pl-font-mono);
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    h1, h2, h3 {
+      font-family: var(--pl-font-display);
+      letter-spacing: -0.025em;
+    }
+    h2 { font-size: 22px; margin-bottom: 16px; }
+    .subtitle { color: var(--pl-text-secondary); font-size: 15px; }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 24px;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 20px;
+    }
+    .grid-5 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: var(--pl-surface-elevated);
+      border: 1px solid var(--pl-border);
+      border-radius: var(--pl-radius-lg);
+      padding: 28px;
+      box-shadow: var(--pl-shadow-sm);
+    }
+    .card-dark {
+      background: var(--pl-navy-deep);
+      border-color: rgba(255, 255, 255, 0.12);
+      color: #FFFFFF;
+    }
+    .card-blue {
+      background: var(--pl-blue-primary);
+      border-color: transparent;
+      color: #FFFFFF;
+    }
+    .showcase-box {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 160px;
+      padding: 20px;
+    }
+    .showcase-box img { max-width: 100%; height: auto; }
+    .meta {
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid var(--pl-border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+      color: var(--pl-text-secondary);
+    }
+    .card-dark .meta {
+      border-top-color: rgba(255, 255, 255, 0.12);
+      color: #94A3B8;
+    }
+    .card-blue .meta {
+      border-top-color: rgba(255, 255, 255, 0.22);
+      color: rgba(255, 255, 255, 0.85);
+    }
+    code {
+      font-family: var(--pl-font-mono);
+      font-size: 12px;
+    }
+
+    /* Color Swatches */
+    .swatch {
+      border: 1px solid var(--pl-border);
+      border-radius: var(--pl-radius-md);
+      overflow: hidden;
+      background: var(--pl-white);
+      box-shadow: var(--pl-shadow-sm);
+    }
+    .swatch-color { height: 88px; }
+    .swatch-info { padding: 14px; }
+    .swatch-name { font-family: var(--pl-font-display); font-weight: 700; font-size: 14px; }
+    .swatch-hex { font-family: var(--pl-font-mono); font-size: 12px; color: var(--pl-text-secondary); margin-top: 2px; }
+    .swatch-role { font-size: 12px; color: var(--pl-text-muted); margin-top: 6px; }
+
+    /* Favicon sizes */
+    .size-row {
+      display: flex;
+      align-items: flex-end;
+      gap: 24px;
+      flex-wrap: wrap;
+    }
+    .size-item {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--pl-font-mono);
+      font-size: 12px;
+      color: var(--pl-text-secondary);
+    }
+
+    /* UI Preview */
+    .btn-row { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 16px; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 11px 20px;
+      border-radius: var(--pl-radius-md);
+      font-family: var(--pl-font-display);
+      font-weight: 700;
+      font-size: 14px;
+      border: 1px solid transparent;
+      cursor: pointer;
+    }
+    .btn-primary {
+      background: var(--pl-blue-primary);
+      color: #FFFFFF;
+      box-shadow: var(--pl-shadow-blue);
+    }
+    .btn-secondary {
+      background: var(--pl-ice-soft);
+      color: var(--pl-blue-primary);
+      border-color: var(--pl-ice-border);
+    }
+    .btn-dark-accent {
+      background: var(--pl-blue-bright);
+      color: #FFFFFF;
+    }
+    .btn-dark-ghost {
+      background: rgba(255, 255, 255, 0.08);
+      color: #FFFFFF;
+      border-color: rgba(255, 255, 255, 0.18);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <span class="badge">Brand Direction · v1.0</span>
+        <h1 style="font-size: 36px; margin-top: 10px;">Peralink Identity &amp; Vector Suite</h1>
+        <p class="subtitle">Direzione stilistica "Friendly Tech / Playful Precision" — pittogramma, lockup, app icon e design token.</p>
+      </div>
+      <img src="./peralink-mark-blue.svg" alt="Peralink Mark" width="68" height="68" />
+    </header>
+
+    <!-- 1. Horizontal Lockups -->
+    <section>
+      <h2>1. Lockup Principali (Light &amp; Dark Mode)</h2>
+      <div class="grid-2">
+        <div class="card">
+          <div class="showcase-box">
+            <img src="./peralink-lockup-light.svg" alt="Peralink Light Lockup" style="max-height: 110px;" />
+          </div>
+          <div class="meta">
+            <span>Sfondo Chiaro (#FFFFFF / #F5F8FF)</span>
+            <code>peralink-lockup-light.svg</code>
+          </div>
+        </div>
+        <div class="card card-dark">
+          <div class="showcase-box">
+            <img src="./peralink-lockup-dark.svg" alt="Peralink Dark Lockup" style="max-height: 110px;" />
+          </div>
+          <div class="meta">
+            <span>Sfondo Scuro (#0A1628 · Blu #2979FF WCAG)</span>
+            <code>peralink-lockup-dark.svg</code>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. Standalone Marks -->
+    <section>
+      <h2>2. Pittogramma Standalone (Ritaglio Trasparente Reale)</h2>
+      <div class="grid-3">
+        <div class="card">
+          <div class="showcase-box">
+            <img src="./peralink-mark-blue.svg" alt="Mark Blue" width="128" height="128" />
+          </div>
+          <div class="meta">
+            <span>Primary Blue</span>
+            <code>peralink-mark-blue.svg</code>
+          </div>
+        </div>
+        <div class="card card-blue">
+          <div class="showcase-box">
+            <img src="./peralink-mark-white.svg" alt="Mark White" width="128" height="128" />
+          </div>
+          <div class="meta">
+            <span>Monocromatico Bianco</span>
+            <code>peralink-mark-white.svg</code>
+          </div>
+        </div>
+        <div class="card card-dark">
+          <div class="showcase-box">
+            <img src="./peralink-mark-darkmode.svg" alt="Mark Dark Mode" width="128" height="128" />
+          </div>
+          <div class="meta">
+            <span>Dark Mode (#2979FF)</span>
+            <code>peralink-mark-darkmode.svg</code>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. App Icons & Favicons -->
+    <section>
+      <h2>3. App Icon &amp; Favicon</h2>
+      <div class="grid-3">
+        <div class="card">
+          <div class="showcase-box">
+            <img src="./peralink-icon-blue.svg" alt="App Icon Blue" width="128" height="128" />
+          </div>
+          <div class="meta">
+            <span>App Icon Primary</span>
+            <code>peralink-icon-blue.svg</code>
+          </div>
+        </div>
+        <div class="card">
+          <div class="showcase-box">
+            <img src="./peralink-icon-light.svg" alt="App Icon Light" width="128" height="128" />
+          </div>
+          <div class="meta">
+            <span>App Icon Soft Ice</span>
+            <code>peralink-icon-light.svg</code>
+          </div>
+        </div>
+        <div class="card">
+          <div class="showcase-box">
+            <div class="size-row">
+              <div class="size-item">
+                <img src="./peralink-favicon.svg" alt="Favicon 64" width="64" height="64" />
+                <span>64px</span>
+              </div>
+              <div class="size-item">
+                <img src="./peralink-favicon.svg" alt="Favicon 32" width="32" height="32" />
+                <span>32px</span>
+              </div>
+              <div class="size-item">
+                <img src="./peralink-favicon.svg" alt="Favicon 16" width="16" height="16" />
+                <span>16px</span>
+              </div>
+            </div>
+          </div>
+          <div class="meta">
+            <span>Favicon semplificata</span>
+            <code>peralink-favicon.svg</code>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Color Palette -->
+    <section>
+      <h2>4. Palette Cromatica</h2>
+      <div class="grid-5">
+        <div class="swatch">
+          <div class="swatch-color" style="background: #0057FF;"></div>
+          <div class="swatch-info">
+            <div class="swatch-name">Pera Electric Blue</div>
+            <div class="swatch-hex">#0057FF</div>
+            <div class="swatch-role">Primario Light, CTA, "link"</div>
+          </div>
+        </div>
+        <div class="swatch">
+          <div class="swatch-color" style="background: #2979FF;"></div>
+          <div class="swatch-info">
+            <div class="swatch-name">Pera Bright Blue</div>
+            <div class="swatch-hex">#2979FF</div>
+            <div class="swatch-role">Accento Dark Mode (WCAG)</div>
+          </div>
+        </div>
+        <div class="swatch">
+          <div class="swatch-color" style="background: #0A1628;"></div>
+          <div class="swatch-info">
+            <div class="swatch-name">Deep Navy</div>
+            <div class="swatch-hex">#0A1628</div>
+            <div class="swatch-role">Testi "Pera", sfondi Dark</div>
+          </div>
+        </div>
+        <div class="swatch">
+          <div class="swatch-color" style="background: #F5F8FF;"></div>
+          <div class="swatch-info">
+            <div class="swatch-name">Soft Ice</div>
+            <div class="swatch-hex">#F5F8FF</div>
+            <div class="swatch-role">Superfici, card, icona light</div>
+          </div>
+        </div>
+        <div class="swatch">
+          <div class="swatch-color" style="background: #FFFFFF; border-bottom: 1px solid #E2EAF8;"></div>
+          <div class="swatch-info">
+            <div class="swatch-name">Pure White</div>
+            <div class="swatch-hex">#FFFFFF</div>
+            <div class="swatch-role">Sfondo principale &amp; inversioni</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. Typography & UI Preview -->
+    <section>
+      <h2>5. Tipografia &amp; Componenti UI</h2>
+      <div class="grid-2">
+        <div class="card">
+          <span class="badge">Light UI</span>
+          <h3 style="font-size: 26px; margin-top: 14px;">Collega tutto, in un attimo.</h3>
+          <p class="subtitle" style="margin-top: 8px;">
+            Display: <strong>Plus Jakarta Sans 800</strong> · Body: <strong>Inter 400/500</strong> · Code: <strong>JetBrains Mono</strong>.
+          </p>
+          <div class="btn-row">
+            <button class="btn btn-primary" type="button">Inizia ora</button>
+            <button class="btn btn-secondary" type="button">Scopri di più</button>
+          </div>
+        </div>
+        <div class="card card-dark">
+          <span class="badge" style="background: rgba(41, 121, 255, 0.18); color: #60A5FA;">Dark UI</span>
+          <h3 style="font-size: 26px; margin-top: 14px;">Pronto per la dark mode.</h3>
+          <p style="color: #94A3B8; font-size: 15px; margin-top: 8px;">
+            Contrasto calibrato con <code>#2979FF</code> su <code>#0A1628</code> per mantenere leggibilità e brillantezza.
+          </p>
+          <div class="btn-row">
+            <button class="btn btn-dark-accent" type="button">Connetti nodo</button>
+            <button class="btn btn-dark-ghost" type="button">Documentazione</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+</body>
+</html>
