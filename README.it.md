@@ -92,6 +92,20 @@ Poiché PearLink rifiuta di instradare silenziosamente i file attraverso server 
 
 ---
 
+## 🐳 Modalità Rendezvous Self-Hosted (v2.0.0 WIP)
+
+Vuoi evitare di copiare e incollare i due codici lunghi `DLO1-` / `DLA1-`? Puoi avviare un tuo server leggero **`pearlink-server`** (~10 MB di RAM, zero database, zero persistenza su disco) e collegarti con gli amici usando un **codice a 6 cifre** (es. `482-915`).
+
+- **Solo signaling:** `pearlink-server` abbina la stanza a 6 cifre e inoltra l'handshake compresso via WebSocket. **Nessun byte dei file** passa mai dal server — il trasferimento resta al 100% P2P diretto su QUIC.
+- **Avvio rapido (Docker Compose):**
+  ```bash
+  docker compose up -d
+  ```
+- **Variabili d'ambiente:** `PEARLINK_PORT` (`8787`), `PEARLINK_TOKEN` (Pre-Shared Key opzionale), `PEARLINK_TTL_SECS` (`300`), `PEARLINK_MAX_ROOMS` (`256`), `PEARLINK_STUN_ENABLED` (`false`), `PEARLINK_STUN_PORT` (`3478`).
+- Esponilo dietro un reverse proxy TLS (Caddy, Nginx, Traefik, Cloudflare Tunnel) per usare `wss://`, oppure usa `ws://` direttamente in LAN / Tailscale, poi attiva **Connection Mode → Self-Hosted Server** nelle **Settings**.
+
+---
+
 ## 📚 Documentazione
 
 - [Architettura](docs/ARCHITECTURE.md)
@@ -103,7 +117,7 @@ Poiché PearLink rifiuta di instradare silenziosamente i file attraverso server 
 
 ## 💡 Informazioni sul Progetto & Disclaimer
 
-Questo progetto è stato ideato, progettato e collaudato da [@Ritolino](https://github.com/Ritolino). Un ringraziamento speciale a **Natalowski** per l'idea del nome **PearLink**.
+Questo progetto è stato ideato, progettato e collaudato da [@Ritolino](https://github.com/Ritolino). Un ringraziamento speciale a **Natalowski** e **RobbyNoob** per l'idea del nome **PearLink**.
 
 > **Trasparenza:** Non sono un ingegnere del software o un designer UI/UX professionista — sono un appassionato di tecnologia! Questa applicazione è stata architettata, scritta e rifinita attraverso pair programming uomo-AI utilizzando Google Antigravity potenziato da Gemini 3.8.
 >

@@ -92,6 +92,20 @@ Because PearLink refuses to silently relay your files through third-party TURN s
 
 ---
 
+## 🐳 Self-Hosted Rendezvous Mode (v2.0.0 WIP)
+
+Prefer to skip copying long `DLO1-` / `DLA1-` codes? You can host your own lightweight **`pearlink-server`** (~10 MB RAM, zero database, zero disk persistence) and pair with friends using a **6-digit code** (e.g. `482-915`).
+
+- **Signaling only:** `pearlink-server` only matches the 6-digit room and relays the compressed handshake over WebSocket. **Zero file bytes** ever touch your server — transfers remain 100% direct P2P over QUIC.
+- **Quickstart (Docker Compose):**
+  ```bash
+  docker compose up -d
+  ```
+- **Environment variables:** `PEARLINK_PORT` (`8787`), `PEARLINK_TOKEN` (optional Pre-Shared Key), `PEARLINK_TTL_SECS` (`300`), `PEARLINK_MAX_ROOMS` (`256`), `PEARLINK_STUN_ENABLED` (`false`), `PEARLINK_STUN_PORT` (`3478`).
+- Put it behind any TLS reverse proxy (Caddy, Nginx, Traefik, Cloudflare Tunnel) for `wss://`, or use `ws://` directly on LAN / Tailscale, then switch **Connection Mode → Self-Hosted Server** in **Settings**.
+
+---
+
 ## 📚 Documentation
 
 - [Architecture](docs/ARCHITECTURE.md)
@@ -103,7 +117,7 @@ Because PearLink refuses to silently relay your files through third-party TURN s
 
 ## 💡 About this Project & Disclaimer
 
-This project was conceived, designed, and tested by [@Ritolino](https://github.com/Ritolino). Special thanks to **Natalowski** for suggesting the name **PearLink**.
+This project was conceived, designed, and tested by [@Ritolino](https://github.com/Ritolino). Special thanks to **Natalowski** and **RobbyNoob** for suggesting the name **PearLink**.
 
 > **Full Disclosure:** I am not a professional software engineer or UI/UX designer — I'm a passionate tech enthusiast! This application was architected, written, and refined through human-AI pair programming using Google Antigravity powered by Gemini 3.8.
 >
