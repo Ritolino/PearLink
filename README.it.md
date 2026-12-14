@@ -6,7 +6,7 @@
 
 ![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20(x64)-0078D6?logo=windows&logoColor=white)
 ![macOS](https://img.shields.io/badge/macOS-Apple%20Silicon-0078D6?logo=apple&logoColor=white)
-![Engine](https://img.shields.io/badge/Engine-Rust%20%2B%20QUIC%20(quinn)%20%2B%20egui-7B61FF)
+![Engine](https://img.shields.io/badge/Engine-Rust%20%2B%20QUIC%20(quinn)%20%2B%20SwiftUI%20%2F%20egui-7B61FF)
 ![RAM](https://img.shields.io/badge/RAM%20Picco%20Trasferimento-~16%20MB-brightgreen)
 ![CPU](https://img.shields.io/badge/CPU%20a%20Riposo-0.0%25-brightgreen)
 [![Release](https://img.shields.io/badge/Release-v1.0.0-orange)](https://github.com/Ritolino/Peralink/releases/tag/v1.0.0)
@@ -32,12 +32,12 @@ Un'applicazione desktop peer-to-peer **ultra-leggera, senza server e privacy-fir
 ## ✨ Caratteristiche Principali
 
 - **🔒 100% Privato, Zero Server Proprietari & Zero Telemetria**: I byte viaggiano direttamente peer-to-peer su **QUIC cifrato (TLS 1.3 con certificate pinning)** senza cloud storage, account, analytics, aggiornamenti automatici in background o privilegi di amministratore.
-- **⚡ Ultra-Leggero (Eseguibile Portable ~11 MB) & Streaming su Disco**: Scritto in Rust nativo (`quinn` + `egui`/`eframe` `glow`) con linking statico CRT (zero dipendenza da `VCRUNTIME140`), code di memoria limitate (misurati **16.39 MB di RAM di picco** durante un trasferimento reale su Internet da **2.72 GB** a **62.90 MB/s**) e **0.0% CPU a riposo**.
+- **⚡ Ultra-Leggero (Eseguibile Portable ~11 MB) & Streaming su Disco**: Scritto in Rust nativo (`quinn`) con linking statico, code di memoria limitate (misurati **16.39 MB di RAM di picco** durante un trasferimento reale su Internet da **2.72 GB** a **62.90 MB/s**) e **0.0% CPU a riposo** (`egui`/`eframe` `glow` su Windows, SwiftUI Liquid Glass nativo su macOS 26+).
 - **🔑 Signaling Manuale Compatto a 2 Codici (`DLO1-` / `DLA1-`)**: Scambia codici Base64URL brevi e a scadenza temporale (30 min) tramite qualsiasi app di messaggistica già in uso—nessun server di rendezvous e nessun blocco SDP grezzo.
 - **🛡️ Protezione MITM tramite SAS (`XX-XX-XX`)**: Entrambi i peer confrontano un breve codice di verifica a 6 caratteri esadecimali derivato dalle impronte dei certificati TLS prima che qualsiasi dato del file venga trasferito.
 - **⏸️ Ripresa Verificata & Integrità (`DLT1` + `.part.manifest`)**: Scrittura progressiva su file `.part`, sanificazione rigorosa dei nomi file (blocco path traversal), controllo spazio libero su disco, verifica **SHA-256** in streaming prima del rename finale e **Pausa / Riprendi / Annulla** con verifica SHA-256 del prefisso alla riconnessione.
 - **🕵️ Interfaccia Senza IP & Diagnostica Redatta**: Non mostra mai gli indirizzi IP in chiaro nella UI normale o nei log standard; l'export della diagnostica oscura automaticamente IP e codici di signaling.
-- **🎒 Vera Modalità Portable**: Salva la configurazione nella cartella locale `Data\` accanto all'eseguibile (con fallback automatico su `%LOCALAPPDATA%\Peralink\` se il percorso è in sola lettura).
+- **🎒 Vera Modalità Portable**: Su Windows salva la configurazione nella cartella locale `Data\` accanto all'eseguibile (con fallback automatico su `%LOCALAPPDATA%\Peralink\` se il percorso è in sola lettura). Su macOS salva la configurazione in `~/Library/Application Support/Peralink/` e i file ricevuti in `~/Downloads` (modificabile nelle impostazioni).
 
 ---
 
@@ -67,12 +67,12 @@ Un'applicazione desktop peer-to-peer **ultra-leggera, senza server e privacy-fir
 
 ## 💻 Requisiti di Sistema
 
-| Specifica | Windows | macOS *(In arrivo)* |
+| Specifica | Windows | macOS |
 | :--- | :--- | :--- |
-| **Sistema Operativo** | Windows 10 / 11 (64-bit) | macOS 13+ (Ventura o successivo) |
+| **Sistema Operativo** | Windows 10 / 11 (64-bit) | macOS 26+ (Tahoe o successivo) |
 | **Architettura** | `x86_64` | Apple Silicon (`arm64`) |
-| **Impronta Memoria** | ~16 MB in trasferimento / <= 60 MB a riposo | Core Rust nativo |
-| **Permessi** | Account utente standard (Zero admin, portable) | Account utente standard (Zero root) |
+| **Impronta Memoria** | ~16 MB in trasferimento / <= 60 MB a riposo | Core Rust nativo + SwiftUI Liquid Glass |
+| **Permessi** | Account utente standard (Zero admin, portable) | Account utente standard (Zero root, richiesta Rete Locale per LAN) |
 
 ---
 
@@ -82,10 +82,10 @@ Un'applicazione desktop peer-to-peer **ultra-leggera, senza server e privacy-fir
 Peralink non carica mai i tuoi file su cloud storage e non fa passare i dati attraverso server relay di terze parti. A differenza degli strumenti browser che saturano la RAM con file da molti gigabyte, Peralink legge e scrive in streaming direttamente su disco su protocollo QUIC con memoria limitata, rendendo pratici trasferimenti da 20 GB+ senza server né account.
 
 **Come ottiene un consumo di RAM e CPU così basso?**  
-Peralink è scritto in Rust puro usando `quinn` per il trasporto QUIC e `egui`/`eframe` (backend `glow`) per l'interfaccia. I file non vengono mai caricati in RAM: vengono letti e scritti a blocchi configurabili (default 64 KiB) con code a backpressure controllata e calcolo SHA-256 in streaming.
+Peralink è scritto in Rust puro usando `quinn` per il trasporto QUIC (con pacing BBR e tuning buffer UDP `socket2`) e interfacce native per piattaforma (`egui`/`eframe` `glow` su Windows, SwiftUI Liquid Glass su macOS 26+). I file non vengono mai caricati in RAM: vengono letti e scritti a blocchi configurabili (default 256 KiB) con code a backpressure controllata e calcolo SHA-256 in streaming.
 
 **Peralink richiede privilegi di amministratore, port forwarding o servizi in background?**  
-No. Su Windows viene eseguito come singolo `.exe` portable senza installer, senza demoni in background e senza modifiche UPnP al router. L'unica richiesta di sistema può essere il normale prompt del Firewall di Windows al primo avvio.
+No. Su Windows viene eseguito come singolo `.exe` portable senza installer, senza demoni in background e senza modifiche UPnP al router; l'unica richiesta può essere il normale prompt del Firewall di Windows per il traffico UDP. Su macOS viene eseguito come `.app` standalone (zero root, zero servizi in background): al primo avvio può mostrare il normale avviso Gatekeeper (firma ad-hoc senza Apple Developer ID a pagamento: autorizzabile da **Impostazioni di Sistema → Privacy e sicurezza → Apri comunque**) e il permesso di Rete Locale per i trasferimenti in LAN.
 
 **Perché una connessione può fallire su hotspot mobile o Wi-Fi aziendale?**  
 Poiché Peralink rifiuta di instradare silenziosamente i file attraverso server relay TURN terzi, alcuni CGNAT simmetrici o firewall restrittivi bloccano l'UDP hole-punching diretto. Passare almeno uno dei due peer su una normale connessione domestica/fibra di solito risolve il problema.

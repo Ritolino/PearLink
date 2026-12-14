@@ -123,7 +123,7 @@ mod tests {
 
     #[test]
     fn deduplicates_existing_files() {
-        let dir = std::env::temp_dir().join(format!("droplink_sanitize_test_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("peralink_sanitize_test_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
 

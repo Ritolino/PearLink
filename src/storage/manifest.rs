@@ -57,6 +57,12 @@ pub fn save_manifest(path: &Path, manifest: &TransferManifest) -> std::io::Resul
     fs::write(path, json)
 }
 
+pub async fn save_manifest_async(path: &Path, manifest: &TransferManifest) -> std::io::Result<()> {
+    let json = serde_json::to_vec(manifest)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+    tokio::fs::write(path, json).await
+}
+
 pub fn load_manifest(path: &Path) -> Option<TransferManifest> {
     let raw = fs::read(path).ok()?;
     let m: TransferManifest = serde_json::from_slice(&raw).ok()?;

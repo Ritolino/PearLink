@@ -100,7 +100,27 @@ pub fn available_disk_bytes(dir: &Path) -> Option<u64> {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(unix)]
+pub fn available_disk_bytes(dir: &Path) -> Option<u64> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+
+    let mut probe = dir;
+    while !probe.exists() {
+        probe = probe.parent()?;
+    }
+
+    let c_path = CString::new(probe.as_os_str().as_bytes()).ok()?;
+    let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
+    let rc = unsafe { libc::statvfs(c_path.as_ptr(), &mut stat) };
+    if rc == 0 {
+        Some((stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64))
+    } else {
+        None
+    }
+}
+
+#[cfg(not(any(windows, unix)))]
 pub fn available_disk_bytes(_dir: &Path) -> Option<u64> {
     None
 }
@@ -130,5 +150,12 @@ mod tests {
         assert_eq!(p1.file_name().unwrap().to_str().unwrap(), "video (1).mp4");
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn available_disk_bytes_returns_some_on_unix() {
+        let free = available_disk_bytes(&std::env::temp_dir()).unwrap_or(0);
+        assert!(free > 0);
     }
 }

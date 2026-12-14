@@ -99,7 +99,7 @@ fn read_code_from_clipboard_or_manual(
 async fn run_interactive() -> Result<()> {
     println!("================================================");
     println!(
-        "  DropLink Spike v{} (Motore: {ENGINE_QUINN})",
+        "  Peralink Spike v{} (Motore: {ENGINE_QUINN})",
         env!("CARGO_PKG_VERSION")
     );
     println!("================================================");

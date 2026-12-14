@@ -806,7 +806,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "droplink-spike"
+name = "peralink-spike"
 version = "0.1.0"
 dependencies = [
  "anyhow",

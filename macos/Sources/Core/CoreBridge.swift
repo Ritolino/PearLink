@@ -1,0 +1,113 @@
+import Foundation
+import PeralinkCore
+
+private final class CallbackBox: @unchecked Sendable {
+    let handler: @Sendable (CoreEvent) -> Void
+
+    init(_ handler: @escaping @Sendable (CoreEvent) -> Void) {
+        self.handler = handler
+    }
+}
+
+private let cEventTrampoline: PeralinkEventCallback = { ctx, rawJson in
+    guard let ctx, let rawJson else { return }
+    let box = Unmanaged<CallbackBox>.fromOpaque(ctx).takeUnretainedValue()
+    let data = Data(bytes: rawJson, count: strlen(rawJson))
+    guard let event = try? JSONDecoder().decode(CoreEvent.self, from: data) else { return }
+    box.handler(event)
+}
+
+final class CoreBridge: @unchecked Sendable {
+    private var handle: OpaquePointer?
+    private let callbackBox: CallbackBox
+    private let callbackPtr: UnsafeMutableRawPointer
+
+    init(onEvent: @escaping @Sendable (CoreEvent) -> Void) {
+        let box = CallbackBox(onEvent)
+        self.callbackBox = box
+        self.callbackPtr = Unmanaged.passRetained(box).toOpaque()
+        self.handle = peralink_core_new(cEventTrampoline, callbackPtr)
+    }
+
+    deinit {
+        if let handle {
+            peralink_core_free(handle)
+        }
+        Unmanaged<CallbackBox>.fromOpaque(callbackPtr).release()
+    }
+
+    static var coreVersion: String {
+        guard let ptr = peralink_core_version() else { return "1.0.0" }
+        return String(cString: ptr)
+    }
+
+    func loadConfig() -> ConfigEnvelope? {
+        guard let handle, let raw = peralink_core_get_config_json(handle) else { return nil }
+        defer { peralink_string_free(raw) }
+        let data = Data(bytes: raw, count: strlen(raw))
+        return try? JSONDecoder().decode(ConfigEnvelope.self, from: data)
+    }
+
+    @discardableResult
+    func saveConfig(_ config: AppConfigModel) -> Bool {
+        guard let handle,
+              let data = try? JSONEncoder().encode(config),
+              let json = String(data: data, encoding: .utf8)
+        else { return false }
+        return json.withCString { cStr in
+            peralink_core_save_config_json(handle, cStr)
+        }
+    }
+
+    func startOffer() {
+        guard let handle else { return }
+        peralink_core_start_offer(handle)
+    }
+
+    func connectSender(filePath: String, answerCode: String) {
+        guard let handle else { return }
+        filePath.withCString { fPtr in
+            answerCode.withCString { aPtr in
+                peralink_core_connect_sender(handle, fPtr, aPtr)
+            }
+        }
+    }
+
+    func startReceive(offerCode: String) {
+        guard let handle else { return }
+        offerCode.withCString { oPtr in
+            peralink_core_start_receive(handle, oPtr)
+        }
+    }
+
+    func respondIncoming(accept: Bool) {
+        guard let handle else { return }
+        peralink_core_respond_incoming(handle, accept)
+    }
+
+    func pause() {
+        guard let handle else { return }
+        peralink_core_pause(handle)
+    }
+
+    func resume() {
+        guard let handle else { return }
+        peralink_core_resume(handle)
+    }
+
+    func cancel() {
+        guard let handle else { return }
+        peralink_core_cancel(handle)
+    }
+
+    func reset() {
+        guard let handle else { return }
+        peralink_core_reset(handle)
+    }
+
+    func exportDiagnostics() -> String {
+        guard let handle, let raw = peralink_core_export_diagnostics(handle) else { return "" }
+        defer { peralink_string_free(raw) }
+        return String(cString: raw)
+    }
+}

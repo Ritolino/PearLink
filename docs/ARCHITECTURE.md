@@ -17,21 +17,26 @@ The UI layer does not contain network, protocol, or disk I/O logic.
 
 ```text
 src/
-├── main.rs               # Entrypoint and runtime/UI bootstrap
-├── lib.rs                # Shared library root for tests and core modules
-├── app/                  # egui/eframe UI (views, state, manual update check)
+├── main.rs               # Entrypoint and runtime/UI bootstrap (Windows / GUI feature)
+├── lib.rs                # Shared library root for tests, FFI, and core modules
+├── ffi.rs                # Minimal C-ABI bridge for macOS SwiftUI host (ffi feature)
+├── app/                  # egui/eframe UI for Windows (gui feature)
 ├── network/              # QUIC (quinn), STUN binding, UDP hole-punching, SAS
 ├── signaling/            # Compact DLO1-/DLA1- encoding/decoding, validation, expiry
 ├── transfer/             # DLT1 binary protocol, chunking, flow control, resume, SHA-256
-├── storage/              # Streaming .part I/O, path sanitization, .part.manifest
-├── config/               # Portable settings (Data\ -> fallback %LOCALAPPDATA%\Peralink\)
+├── storage/              # Streaming .part I/O, path sanitization, .part.manifest, disk space
+├── config/               # Windows Data\ / %LOCALAPPDATA%\Peralink\ ; macOS Application Support + ~/Downloads
 └── diagnostics/          # Structured logging with IP/code redaction
+
+macos/
+├── CBridge/              # peralink_core.h + module.modulemap for Swift C interop
+└── Sources/              # Native macOS 26+ SwiftUI Liquid Glass UI + AppModel + CoreBridge
 ```
 
 ## Transfer Engine Principles
-- **Versioned Binary Protocol (`DLT1`):** strict separation between control frames and payload chunks, configurable chunk size (16–256 KiB, default 64 KiB), and 16 MiB QUIC stream flow-control windows.
-- **Safe Streaming & Integrity:** progressive writing to `<filename>.<ext>.part`; strict filename sanitization (blocking absolute paths and `..` traversal); free disk space verification (`GetDiskFreeSpaceExW` on Windows); streaming SHA-256 verification before atomic rename to the final filename.
-- **Verified Resume:** `.part.manifest` stores `quick_sig` (name + size + head/tail), chunk parameters, and `chunks_done`; on reconnect, the sender verifies the `.part` length and `prefix_sha256` before resuming missing chunks.
+- **Versioned Binary Protocol (`DLT1`):** strict separation between control frames and payload chunks, configurable chunk size (16–256 KiB, default 256 KiB), `2 MiB` buffered file I/O (`BufReader`/`BufWriter`), `32 MiB` / `16 MiB` QUIC flow-control windows with **BBR** congestion control, and `socket2` UDP socket buffers up to `8 MiB`.
+- **Safe Streaming & Integrity:** progressive writing to `<filename>.<ext>.part`; strict filename sanitization (blocking absolute paths and `..` traversal); free disk space verification (`GetDiskFreeSpaceExW` on Windows, `libc::statvfs` on Unix/macOS); streaming SHA-256 verification before atomic rename to the final filename.
+- **Verified Resume:** `.part.manifest` stores `quick_sig` (name + size + head/tail), chunk parameters, and `chunks_done` (synced asynchronously via `save_manifest_async` every 5 s); on reconnect, the sender verifies the `.part` length and `prefix_sha256` before resuming missing chunks.
 
 ## Privacy & UI Guidelines
 - **Zero plain IPs** in the normal UI and standard logs; signaling codes and IPs are redacted in diagnostic exports.

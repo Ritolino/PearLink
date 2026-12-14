@@ -45,6 +45,7 @@ pub enum TransferPhase {
         last_sample_bytes: u64,
         display_speed_mb: f64,
         display_eta_secs: f64,
+        baseline_initialized: bool,
         is_sender: bool,
     },
     Completed {
@@ -118,6 +119,7 @@ impl PeralinkApp {
         let data_dir = resolve_data_dir();
         let cfg = load_or_default(&data_dir);
         let stun_servers_text = cfg.stun_servers.join(", ");
+        install_system_fonts(&cc.egui_ctx);
         apply_theme(&cc.egui_ctx, cfg.dark_mode);
         let (tx, rx) = mpsc::channel();
         let diag = DiagnosticLog::default();
@@ -457,6 +459,7 @@ impl PeralinkApp {
                         last_sample_bytes: 0,
                         display_speed_mb: 0.0,
                         display_eta_secs: 0.0,
+                        baseline_initialized: false,
                         is_sender,
                     };
                 }
@@ -469,11 +472,22 @@ impl PeralinkApp {
                         last_sample_bytes,
                         display_speed_mb,
                         display_eta_secs,
+                        baseline_initialized,
                         ..
                     } = &mut self.phase
                     {
                         *d = done;
                         *t = total;
+                        if !*baseline_initialized {
+                            *baseline_initialized = true;
+                            if done > 512 * 1024 {
+                                *last_sample_at = Instant::now();
+                                *last_sample_bytes = done;
+                                *display_speed_mb = 0.0;
+                                *display_eta_secs = 0.0;
+                                continue;
+                            }
+                        }
                         if paused {
                             *last_sample_at = Instant::now();
                             *last_sample_bytes = done;
@@ -552,17 +566,58 @@ impl eframe::App for PeralinkApp {
     }
 }
 
+fn install_system_fonts(ctx: &egui::Context) {
+    #[cfg(target_os = "windows")]
+    {
+        let fonts_dir = std::env::var_os("WINDIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
+            .join("Fonts");
+
+        if let Ok(bytes) = std::fs::read(fonts_dir.join("segoeui.ttf")) {
+            ctx.add_font(egui::epaint::text::FontInsert::new(
+                "segoe_ui",
+                egui::FontData::from_owned(bytes),
+                vec![egui::epaint::text::InsertFontFamily {
+                    family: egui::FontFamily::Proportional,
+                    priority: egui::epaint::text::FontPriority::Highest,
+                }],
+            ));
+        }
+
+        if let Ok(bytes) = std::fs::read(fonts_dir.join("consola.ttf")) {
+            ctx.add_font(egui::epaint::text::FontInsert::new(
+                "consolas",
+                egui::FontData::from_owned(bytes),
+                vec![egui::epaint::text::InsertFontFamily {
+                    family: egui::FontFamily::Monospace,
+                    priority: egui::epaint::text::FontPriority::Highest,
+                }],
+            ));
+        }
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = ctx;
+    }
+}
+
 pub fn apply_theme(ctx: &egui::Context, dark_mode: Option<bool>) {
     let is_dark = dark_mode.unwrap_or(true);
     let visuals = if is_dark {
         let mut v = egui::Visuals::dark();
+        v.text_options.font_hinting = true;
+        v.text_options.subpixel_binning = false;
+
         let bg = egui::Color32::from_rgb(7, 15, 29);
         let surface_well = egui::Color32::from_rgb(10, 22, 40);
         let surface_elevated = egui::Color32::from_rgb(17, 34, 61);
         let surface_hover = egui::Color32::from_rgb(24, 46, 82);
         let border = egui::Color32::from_rgba_unmultiplied(255, 255, 255, 31);
         let accent = egui::Color32::from_rgb(41, 121, 255);
-        let text_secondary = egui::Color32::from_rgb(203, 213, 225);
+        let text_primary = egui::Color32::from_rgb(232, 238, 248);
+        let text_secondary = egui::Color32::from_rgb(214, 223, 236);
 
         v.panel_fill = bg;
         v.window_fill = bg;
@@ -578,25 +633,28 @@ pub fn apply_theme(ctx: &egui::Context, dark_mode: Option<bool>) {
         v.widgets.inactive.bg_fill = surface_elevated;
         v.widgets.inactive.weak_bg_fill = surface_elevated;
         v.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, border);
-        v.widgets.inactive.fg_stroke = egui::Stroke::new(1.0, egui::Color32::WHITE);
+        v.widgets.inactive.fg_stroke = egui::Stroke::new(1.0, text_primary);
         v.widgets.inactive.corner_radius = egui::CornerRadius::same(10);
 
         v.widgets.hovered.bg_fill = surface_hover;
         v.widgets.hovered.weak_bg_fill = surface_hover;
         v.widgets.hovered.bg_stroke = egui::Stroke::new(1.0, accent);
-        v.widgets.hovered.fg_stroke = egui::Stroke::new(1.0, egui::Color32::WHITE);
+        v.widgets.hovered.fg_stroke = egui::Stroke::new(1.0, text_primary);
         v.widgets.hovered.corner_radius = egui::CornerRadius::same(10);
 
         v.widgets.active.bg_fill = surface_hover;
         v.widgets.active.bg_stroke = egui::Stroke::new(1.0, accent);
-        v.widgets.active.fg_stroke = egui::Stroke::new(1.0, egui::Color32::WHITE);
+        v.widgets.active.fg_stroke = egui::Stroke::new(1.0, text_primary);
         v.widgets.active.corner_radius = egui::CornerRadius::same(10);
 
         v.selection.bg_fill = accent;
-        v.selection.stroke = egui::Stroke::new(1.0, egui::Color32::WHITE);
+        v.selection.stroke = egui::Stroke::new(1.0, text_primary);
         v
     } else {
         let mut v = egui::Visuals::light();
+        v.text_options.font_hinting = true;
+        v.text_options.subpixel_binning = false;
+
         let bg = egui::Color32::WHITE;
         let surface_ice = egui::Color32::from_rgb(245, 248, 255);
         let surface_hover = egui::Color32::from_rgb(235, 242, 255);
@@ -650,19 +708,23 @@ pub fn apply_theme(ctx: &egui::Context, dark_mode: Option<bool>) {
     style.spacing.button_padding = egui::vec2(12.0, 8.0);
     style.text_styles.insert(
         egui::TextStyle::Heading,
-        egui::FontId::proportional(20.0),
+        egui::FontId::proportional(22.0),
     );
     style.text_styles.insert(
         egui::TextStyle::Body,
-        egui::FontId::proportional(14.0),
+        egui::FontId::proportional(15.0),
     );
     style.text_styles.insert(
         egui::TextStyle::Button,
-        egui::FontId::proportional(13.5),
+        egui::FontId::proportional(14.0),
     );
     style.text_styles.insert(
         egui::TextStyle::Small,
-        egui::FontId::proportional(11.5),
+        egui::FontId::proportional(13.0),
+    );
+    style.text_styles.insert(
+        egui::TextStyle::Monospace,
+        egui::FontId::monospace(14.0),
     );
     ctx.set_style_of(theme, style);
 }
