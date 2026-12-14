@@ -103,7 +103,7 @@ Poiché PearLink rifiuta di instradare silenziosamente i file attraverso server 
 
 ## 💡 Informazioni sul Progetto & Disclaimer
 
-Questo progetto è stato ideato, progettato e collaudato da [@Ritolino](https://github.com/Ritolino).
+Questo progetto è stato ideato, progettato e collaudato da [@Ritolino](https://github.com/Ritolino). Un ringraziamento speciale a **Natalowski** per l'idea del nome **PearLink**.
 
 > **Trasparenza:** Non sono un ingegnere del software o un designer UI/UX professionista — sono un appassionato di tecnologia! Questa applicazione è stata architettata, scritta e rifinita attraverso pair programming uomo-AI utilizzando Google Antigravity potenziato da Gemini 3.8.
 >

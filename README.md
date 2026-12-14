@@ -103,7 +103,7 @@ Because PearLink refuses to silently relay your files through third-party TURN s
 
 ## 💡 About this Project & Disclaimer
 
-This project was conceived, designed, and tested by [@Ritolino](https://github.com/Ritolino).
+This project was conceived, designed, and tested by [@Ritolino](https://github.com/Ritolino). Special thanks to **Natalowski** for suggesting the name **PearLink**.
 
 > **Full Disclosure:** I am not a professional software engineer or UI/UX designer — I'm a passionate tech enthusiast! This application was architected, written, and refined through human-AI pair programming using Google Antigravity powered by Gemini 3.8.
 >
