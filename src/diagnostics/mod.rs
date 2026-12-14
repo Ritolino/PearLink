@@ -18,7 +18,7 @@ impl DiagnosticLog {
 
     pub fn export_text(&self) -> String {
         let header = format!(
-            "DropLink v{} — Diagnostica (IP e codici oscurati)\n--------------------------------------------------\n",
+            "Peralink v{} — Diagnostics (IPs and codes redacted)\n--------------------------------------------------\n",
             env!("CARGO_PKG_VERSION")
         );
         let body = self
@@ -30,7 +30,7 @@ impl DiagnosticLog {
     }
 }
 
-/// Redacts IPv4 literals and full DropLink signaling codes from diagnostic strings
+/// Redacts IPv4 literals and full Peralink signaling codes from diagnostic strings
 /// so ordinary logs never expose network addresses or invite tokens.
 pub fn redact_sensitive(input: &str) -> String {
     let mut out = String::with_capacity(input.len());

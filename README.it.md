@@ -1,26 +1,118 @@
-# DropLink
+﻿<p align="center">
+  <img src="assets/peralink-icon.png" width="128" height="128" alt="Icona Peralink">
+</p>
 
-[Read in English](README.md)
+# Peralink
 
-> **Stato: Pre-alpha / In progettazione** — Non esiste ancora una build eseguibile. Il progetto è attualmente alla Fase 0 (spike tecnico di connessione P2P).
+![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20(x64)-0078D6?logo=windows&logoColor=white)
+![macOS](https://img.shields.io/badge/macOS-Apple%20Silicon-0078D6?logo=apple&logoColor=white)
+![Engine](https://img.shields.io/badge/Engine-Rust%20%2B%20QUIC%20(quinn)%20%2B%20egui-7B61FF)
+![RAM](https://img.shields.io/badge/RAM%20Picco%20Trasferimento-~16%20MB-brightgreen)
+![CPU](https://img.shields.io/badge/CPU%20a%20Riposo-0.0%25-brightgreen)
+[![Release](https://img.shields.io/badge/Release-v1.0.0-orange)](https://github.com/Ritolino/Peralink/releases/tag/v1.0.0)
+[![License](https://img.shields.io/badge/Licenza-MIT%20%2F%20Apache--2.0-brightgreen.svg)](LICENSE-MIT)
 
-DropLink è un'applicazione desktop Windows leggera, portabile e open source (scritta in Rust), pensata per trasferire file di grandi dimensioni (20 GB come obiettivo di test) **direttamente peer-to-peer** tra due persone su reti diverse, senza server proprietari, cloud storage o account.
+Un'applicazione desktop peer-to-peer **ultra-leggera, senza server e privacy-first** per Windows e macOS, scritta in Rust puro per trasferire file multi-gigabyte direttamente tra due computer su reti diverse. Progettata come alternativa minimalista, portabile e senza cloud ai servizi web di trasferimento, ai client Electron pesanti e ai tool con relay proprietari.
 
-## Cosa fa DropLink (previsto per v1.0)
-- **Trasferimento diretto P2P** su WebRTC DataChannel (ICE + DTLS + SCTP) con lettura/scrittura in streaming su disco e verifica integrità SHA-256.
-- **Scambio manuale di 2 codici:** il mittente invia un codice di connessione tramite qualsiasi app già in uso (WhatsApp, Discord, email) e riceve un codice di risposta, con un breve codice di verifica (SAS) per confermare il peer.
-- **Eseguibile portable per Windows x64:** distribuito in `.zip` senza installer, servizi in background, avvio automatico o telemetria.
+[**🇬🇧 Read the README in English (README.md)**](README.md)
 
-## Cosa NON fa DropLink (e limiti onesti)
-- **Nessun cloud, nessun account, nessun server proprietario:** i dati del file viaggiano direttamente tra mittente e destinatario.
-- **Nessun relay TURN nascosto e nessun UPnP:** DropLink non modifica le impostazioni del router e non instrada i file tramite server terzi. Per questo motivo **alcune combinazioni di reti (NAT simmetrici restrittivi, CGNAT o firewall rigidi) non riusciranno a connettersi direttamente** e l'app lo segnalerà in modo chiaro.
-- **Non è uno strumento di anonimato:** una connessione P2P diretta espone il tuo IP pubblico al peer, e il server STUN pubblico configurato (quando attivo) può vedere il tuo IP pubblico. DropLink non mostra gli IP nella normale interfaccia e nei log standard; i codici testuali sono inviti temporanei codificati, non cifrati.
+---
 
-## Documentazione
+### ⬇️ Download App Precompilata (Nessuna Installazione Richiesta)
+
+| Piattaforma | Hardware Supportato | Formato Pacchetto | Link Download |
+| :--- | :--- | :--- | :--- |
+| **🪟 Windows** | Windows 10 / 11 (64-bit) | Portable Standalone (.zip) | [**Scarica Peralink v1.0.0 (.zip)**](https://github.com/Ritolino/Peralink/releases/download/v1.0.0/Peralink-v1.0.0-win-x64.zip) |
+| **🍏 macOS** | Apple Silicon (M1 / M2 / M3 / M4 / M5) | Bundle Standalone (.zip) | [**Scarica Peralink v1.0.0 (.zip)**](https://github.com/Ritolino/Peralink/releases/download/v1.0.0/Peralink-v1.0.0-macOS.zip) |
+
+*Scarica semplicemente il file `.zip`, estrai e avvia. Zero installer, zero servizi in background, zero configurazione richiesta.*
+
+---
+
+## ✨ Caratteristiche Principali
+
+- **🔒 100% Privato, Zero Server Proprietari & Zero Telemetria**: I byte viaggiano direttamente peer-to-peer su **QUIC cifrato (TLS 1.3 con certificate pinning)** senza cloud storage, account, analytics, aggiornamenti automatici in background o privilegi di amministratore.
+- **⚡ Ultra-Leggero (Eseguibile Portable ~11 MB) & Streaming su Disco**: Scritto in Rust nativo (`quinn` + `egui`/`eframe` `glow`) con linking statico CRT (zero dipendenza da `VCRUNTIME140`), code di memoria limitate (misurati **16.39 MB di RAM di picco** durante un trasferimento reale su Internet da **2.72 GB** a **62.90 MB/s**) e **0.0% CPU a riposo**.
+- **🔑 Signaling Manuale Compatto a 2 Codici (`DLO1-` / `DLA1-`)**: Scambia codici Base64URL brevi e a scadenza temporale (30 min) tramite qualsiasi app di messaggistica già in uso—nessun server di rendezvous e nessun blocco SDP grezzo.
+- **🛡️ Protezione MITM tramite SAS (`XX-XX-XX`)**: Entrambi i peer confrontano un breve codice di verifica a 6 caratteri esadecimali derivato dalle impronte dei certificati TLS prima che qualsiasi dato del file venga trasferito.
+- **⏸️ Ripresa Verificata & Integrità (`DLT1` + `.part.manifest`)**: Scrittura progressiva su file `.part`, sanificazione rigorosa dei nomi file (blocco path traversal), controllo spazio libero su disco, verifica **SHA-256** in streaming prima del rename finale e **Pausa / Riprendi / Annulla** con verifica SHA-256 del prefisso alla riconnessione.
+- **🕵️ Interfaccia Senza IP & Diagnostica Redatta**: Non mostra mai gli indirizzi IP in chiaro nella UI normale o nei log standard; l'export della diagnostica oscura automaticamente IP e codici di signaling.
+- **🎒 Vera Modalità Portable**: Salva la configurazione nella cartella locale `Data\` accanto all'eseguibile (con fallback automatico su `%LOCALAPPDATA%\Peralink\` se il percorso è in sola lettura).
+
+---
+
+## 🧭 Come Funziona (Flusso a 2 Codici)
+
+1. Il **Mittente** seleziona o trascina un file e genera un **Codice di connessione** (`DLO1-...`), inviandolo al destinatario tramite chat o email.
+2. Il **Destinatario** incolla il codice, sceglie la cartella di destinazione e genera un **Codice di risposta** (`DLA1-...`) da restituire al mittente.
+3. Il **Mittente** incolla il codice di risposta; entrambi i peer eseguono l'UDP hole-punching diretto e stabiliscono una connessione **QUIC** con pinning del certificato.
+4. Entrambi confrontano il **codice di verifica SAS** (`XX-XX-XX`), confermano e avviano il trasferimento con progresso, velocità e tipo di connessione (`LAN` o `Internet diretta`).
+
+> **Limiti di Rete Onesti:** Peralink **non usa server relay TURN** e **non usa UPnP/NAT-PMP**. Se entrambi i peer si trovano dietro NAT simmetrico restrittivo, CGNAT rigido o firewall aziendali bloccanti, la connessione diretta non potrà essere stabilita e Peralink lo segnalerà chiaramente invece di instradare silenziosamente i file su server terzi. Inoltre, una connessione P2P diretta espone il tuo IP pubblico al peer (e al server STUN pubblico configurato, se attivo), anche se UI e log non lo mostrano mai.
+
+---
+
+## 📊 Peralink vs. Altre Alternative
+
+| Caratteristica / Metrica | 🪟🍏 **Peralink** | **LocalSend** | **Croc / Magic Wormhole** | **Servizi Web / Cloud** |
+| :--- | :--- | :--- | :--- | :--- |
+| **Impronta RAM in Trasferimento** | **~16 MB** *(streaming)* | ~80 – 150 MB *(Flutter)* | ~25 – 60 MB *(CLI/Go/Python)* | **~250 – 600+ MB** *(Tab browser)* |
+| **Overhead Memoria Relativo** | **Baseline (0%)** | **+400% a +840%** *(5× – 9×)* | **+55% a +275%** *(1.5× – 3.7×)* | **+1,450% a +3,650%** *(15× – 37×)* |
+| **Funziona tra Reti Diverse** | **Sì** *(UDP diretto + STUN)* | No *(solo LAN / stesso Wi-Fi)* | Sì *(tramite server relay pubblici)* | Sì *(tramite server cloud)* |
+| **Server Proprietari / Relay** | **0 (Solo P2P diretto)** | 0 (LAN) | Server relay pubblico | Cloud storage + account |
+| **Binario Singolo Portable** | **Sì (~11 MB)** | Installer / App bundle | Solo CLI | Web app |
+| **Cifratura & Verifica MITM** | **QUIC TLS 1.3 + SAS** | HTTPS (LAN) | PAKE | TLS mediato da server |
+
+---
+
+## 💻 Requisiti di Sistema
+
+| Specifica | Windows | macOS *(In arrivo)* |
+| :--- | :--- | :--- |
+| **Sistema Operativo** | Windows 10 / 11 (64-bit) | macOS 13+ (Ventura o successivo) |
+| **Architettura** | `x86_64` | Apple Silicon (`arm64`) |
+| **Impronta Memoria** | ~16 MB in trasferimento / <= 60 MB a riposo | Core Rust nativo |
+| **Permessi** | Account utente standard (Zero admin, portable) | Account utente standard (Zero root) |
+
+---
+
+## ❓ Domande Frequenti (FAQ)
+
+**Cosa rende Peralink diverso da WeTransfer, Snapdrop o Wormhole?**  
+Peralink non carica mai i tuoi file su cloud storage e non fa passare i dati attraverso server relay di terze parti. A differenza degli strumenti browser che saturano la RAM con file da molti gigabyte, Peralink legge e scrive in streaming direttamente su disco su protocollo QUIC con memoria limitata, rendendo pratici trasferimenti da 20 GB+ senza server né account.
+
+**Come ottiene un consumo di RAM e CPU così basso?**  
+Peralink è scritto in Rust puro usando `quinn` per il trasporto QUIC e `egui`/`eframe` (backend `glow`) per l'interfaccia. I file non vengono mai caricati in RAM: vengono letti e scritti a blocchi configurabili (default 64 KiB) con code a backpressure controllata e calcolo SHA-256 in streaming.
+
+**Peralink richiede privilegi di amministratore, port forwarding o servizi in background?**  
+No. Su Windows viene eseguito come singolo `.exe` portable senza installer, senza demoni in background e senza modifiche UPnP al router. L'unica richiesta di sistema può essere il normale prompt del Firewall di Windows al primo avvio.
+
+**Perché una connessione può fallire su hotspot mobile o Wi-Fi aziendale?**  
+Poiché Peralink rifiuta di instradare silenziosamente i file attraverso server relay TURN terzi, alcuni CGNAT simmetrici o firewall restrittivi bloccano l'UDP hole-punching diretto. Passare almeno uno dei due peer su una normale connessione domestica/fibra di solito risolve il problema.
+
+---
+
+## 📚 Documentazione
+
 - [Architettura](docs/ARCHITECTURE.md)
-- [Decisioni e Rischi](docs/DECISIONS_AND_BUGS.md)
-- [Checklist Release Portable & Anti-AV](docs/RELEASE_AV_CHECKLIST.md)
+- [Decisioni e Rischi Noti](docs/DECISIONS_AND_BUGS.md)
+- [Checklist Portable Windows & Anti-AV](docs/RELEASE_AV_CHECKLIST.md)
 - [Changelog](CHANGELOG.md)
 
-## Licenza
+---
+
+## 💡 Informazioni sul Progetto & Disclaimer
+
+Questo progetto è stato ideato, progettato e collaudato da [@Ritolino](https://github.com/Ritolino).
+
+> **Trasparenza:** Non sono un ingegnere del software o un designer UI/UX professionista — sono un appassionato di tecnologia! Questa applicazione è stata architettata, scritta e rifinita attraverso pair programming uomo-AI utilizzando Google Antigravity potenziato da Gemini 3.8.
+>
+> Il mio contributo principale è stato l'ideazione del concetto iniziale, il testing iterativo, il design UI/UX, la definizione delle funzionalità e la validazione sul campo su hardware Windows (inclusi trasferimenti P2P multi-gigabyte tra diversi ISP domestici, hole-punching UDP su QUIC, ripresa verificata su `.part` e documentazione bilingue completa).
+>
+> Per questo motivo, suggerimenti, code review e Pull Request per migliorare il codice, ottimizzare la memoria o perfezionare l'architettura software sono calorosamente benvenuti e apprezzati!
+
+---
+
+## 📄 Licenza
+
 Doppia licenza a scelta: [MIT](LICENSE-MIT) oppure [Apache-2.0](LICENSE-APACHE).

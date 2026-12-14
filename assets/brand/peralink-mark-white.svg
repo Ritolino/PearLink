@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none" role="img" aria-label="Peralink symbol white">
+  <defs>
+    <mask id="pear-mask-white" maskUnits="userSpaceOnUse">
+      <rect width="256" height="256" fill="#FFFFFF"/>
+      <g transform="rotate(-26 128 154)">
+        <path d="M 22 154 A 106 34 0 0 0 234 154" stroke="#000000" stroke-width="26" stroke-linecap="round" fill="none"/>
+      </g>
+      <line x1="99" y1="158" x2="153" y2="134" stroke="#000000" stroke-width="11" stroke-linecap="round"/>
+      <circle cx="99" cy="158" r="14" fill="#000000"/>
+      <circle cx="153" cy="134" r="14" fill="#000000"/>
+    </mask>
+
+    <mask id="orbit-back-mask-white" maskUnits="userSpaceOnUse">
+      <rect width="256" height="256" fill="#FFFFFF"/>
+      <path d="M 128 58
+               C 104 58, 92 78, 88 103
+               C 84 126, 60 144, 60 176
+               C 60 206, 86 226, 128 226
+               C 170 226, 196 206, 196 176
+               C 196 144, 172 126, 168 103
+               C 164 78, 152 58, 128 58 Z"
+            fill="#000000" stroke="#000000" stroke-width="12" stroke-linejoin="round"/>
+    </mask>
+  </defs>
+
+  <g mask="url(#orbit-back-mask-white)">
+    <g transform="rotate(-26 128 154)">
+      <path d="M 234 154 A 106 34 0 0 0 22 154" stroke="#FFFFFF" stroke-width="11" stroke-linecap="round" fill="none"/>
+    </g>
+  </g>
+
+  <path d="M 123 59 C 122 46, 117 37, 108 32 C 104 30, 100 34, 103 38 C 110 44, 114 50, 116 60 Z" fill="#FFFFFF"/>
+  <path d="M 127 56 C 129 36, 149 20, 178 18 C 175 42, 156 58, 127 56 Z" fill="#FFFFFF"/>
+
+  <path d="M 128 58
+           C 104 58, 92 78, 88 103
+           C 84 126, 60 144, 60 176
+           C 60 206, 86 226, 128 226
+           C 170 226, 196 206, 196 176
+           C 196 144, 172 126, 168 103
+           C 164 78, 152 58, 128 58 Z"
+        fill="#FFFFFF" mask="url(#pear-mask-white)"/>
+
+  <g transform="rotate(-26 128 154)">
+    <path d="M 22 154 A 106 34 0 0 0 234 154" stroke="#FFFFFF" stroke-width="13" stroke-linecap="round" fill="none"/>
+  </g>
+</svg>

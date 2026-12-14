@@ -1,42 +1,38 @@
-# DropLink — Architecture
+﻿# Peralink — Architecture
 
-> **Stato:** Bozza iniziale pre-codice. La struttura dei moduli e i dettagli del livello di trasporto sono **provvisori fino al superamento del gate della Fase 0** (spike WebRTC `str0m` vs `webrtc-rs`).
+## Overview
+Peralink transfers large files (20 GB target) directly peer-to-peer between two desktop machines over **QUIC (`quinn`) with TLS 1.3 certificate pinning** and **native UDP hole-punching + STUN**, with zero proprietary servers, zero TURN relays, zero accounts, and zero cloud storage.
 
-## Visione
-DropLink trasferisce file di grandi dimensioni (target 20 GB) direttamente peer-to-peer tra due desktop tramite WebRTC DataChannel (ICE + STUN pubblico + DTLS + SCTP), senza server proprietari, relay TURN, account o cloud storage.
+## 2-Code Connection Flow (`DLO1-` / `DLA1-`)
+1. **Sender** selects a file, creates a local session, discovers public/private UDP endpoints (optionally via the configured public STUN server), and exports a compact **Connection Code** (`DLO1-...`, versioned, deflate-compressed, Base64URL, containing endpoints, TLS certificate fingerprint, and a 30-minute expiration timestamp).
+2. The user sends the code to the receiver via any external messaging channel.
+3. **Receiver** pastes the code (validated for format, version, and expiration), gathers its own UDP endpoints, and exports a **Response Code** (`DLA1-...`).
+4. **Sender** imports the response code. Both peers perform coordinated UDP hole-punching (with passive listening on the receiver side to avoid NAT/SPI filtering) and hand over the bound `UdpSocket` to `quinn::Endpoint`.
+5. Once the pinned QUIC connection is established, both peers display the **SAS verification code** (`XX-XX-XX`, derived from both TLS certificate fingerprints) and connection type (`LAN` or `Direct Internet`) before starting the transfer.
 
-## Flusso di Connessione a 2 Codici (Non-Trickle ICE)
-1. **Mittente** sceglie il file -> crea la sessione locale, raccoglie i candidati ICE completi (opzionalmente via STUN configurato) ed esporta un **Codice di connessione** compatto (versionato, Base64URL, campi ICE/DTLS essenziali, timestamp di scadenza).
-2. L'utente invia il codice al destinatario su un canale esterno scelto da lui.
-3. **Destinatario** incolla il codice -> valida formato/versione/scadenza, genera la risposta locale raccogliendo i propri candidati ICE ed esporta un **Codice di risposta**.
-4. **Mittente** importa il codice di risposta -> entrambi i peer tentano la connessione diretta via ICE/STUN.
-5. A DataChannel aperto, entrambi mostrano il breve **codice di verifica SAS** (`XX-XX-XX`, derivato dalle impronte DTLS dei due peer) per controllo manuale contro intercettazioni sul canale esterno; il destinatario sceglie la cartella e accetta il trasferimento.
+*(If direct UDP hole-punching fails due to symmetric NAT, restrictive CGNAT, or blocking firewalls, Peralink reports the failure clearly without silent third-party relaying.)*
 
-*(Se la connessione diretta fallisce per NAT simmetrico, CGNAT o firewall, nessun fallback TURN silenzioso: errore chiaro all'utente.)*
-
-## Separazione dei Moduli (Mappa Provvisoria)
-La UI non deve contenere logica di rete, protocollo o I/O su disco.
+## Module Separation
+The UI layer does not contain network, protocol, or disk I/O logic.
 
 ```text
 src/
-├── main.rs            # Entrypoint e bootstrap runtime/UI
-├── app/               # UI egui/eframe (home, sender, receiver, transfer_view, settings)
-├── network/           # Sessione WebRTC, ICE/STUN, DataChannel, SAS
-├── signaling/         # Codifica/decodifica compatta, validazione, scadenza
-├── transfer/          # Protocollo binario, chunking, backpressure, resume, SHA-256
-├── storage/           # Lettura/scrittura streaming (.part), sanificazione path, manifest
-├── config/            # Impostazioni portable (Data\ -> fallback %LOCALAPPDATA%\DropLink\)
-└── diagnostics/       # Logging strutturato con redazione IP/SDP/codici
+├── main.rs               # Entrypoint and runtime/UI bootstrap
+├── lib.rs                # Shared library root for tests and core modules
+├── app/                  # egui/eframe UI (views, state, manual update check)
+├── network/              # QUIC (quinn), STUN binding, UDP hole-punching, SAS
+├── signaling/            # Compact DLO1-/DLA1- encoding/decoding, validation, expiry
+├── transfer/             # DLT1 binary protocol, chunking, flow control, resume, SHA-256
+├── storage/              # Streaming .part I/O, path sanitization, .part.manifest
+├── config/               # Portable settings (Data\ -> fallback %LOCALAPPDATA%\Peralink\)
+└── diagnostics/          # Structured logging with IP/code redaction
 ```
 
-## Principi del Motore di Trasferimento
-- **Protocollo binario versionato:** separazione netta tra frame di controllo e payload dati (`transfer_id`, `chunk_index`, `offset`, `payload_len`, flag di controllo).
-- **Chunking e Backpressure:** lettura progressiva dal disco con chunk dimensionati entro `max-message-size` SCTP negoziato (partenza prudente 16–64 KiB, poi tuning); monitoraggio costante del buffer in uscita del DataChannel con coda limitata per mantenere RAM attiva <= 150 MB.
-- **Integrità e Scrittura Sicura:** scrittura su `<nomefile>.<ext>.part`; sanificazione rigorosa del nome file (rifiuto path assoluti e path traversal `..`); nessuna sovrascrittura senza consenso esplicito; verifica spazio libero; calcolo SHA-256 in streaming e verifica positiva prima del rename al nome definitivo.
-- **Ripresa:** conservazione di `.part` + manifest locale, ma verifica reale dei blocchi su disco alla ripresa; nuovo handshake manuale se la vecchia sessione non è recuperabile.
+## Transfer Engine Principles
+- **Versioned Binary Protocol (`DLT1`):** strict separation between control frames and payload chunks, configurable chunk size (16–256 KiB, default 64 KiB), and 16 MiB QUIC stream flow-control windows.
+- **Safe Streaming & Integrity:** progressive writing to `<filename>.<ext>.part`; strict filename sanitization (blocking absolute paths and `..` traversal); free disk space verification (`GetDiskFreeSpaceExW` on Windows); streaming SHA-256 verification before atomic rename to the final filename.
+- **Verified Resume:** `.part.manifest` stores `quick_sig` (name + size + head/tail), chunk parameters, and `chunks_done`; on reconnect, the sender verifies the `.part` length and `prefix_sha256` before resuming missing chunks.
 
-## Linee Guida UI & Privacy
-- Schermata iniziale essenziale: **Invia un file**, **Ricevi un file**, nickname locale facoltativo.
-- Schermata trasferimento: nickname peer, nome/dimensione file, barra progresso %, velocità misurata, ETA solo se affidabile, tipo connessione (LAN o Internet diretta), controlli Pausa/Riprendi/Annulla.
-- **Nessun indirizzo IP in chiaro** nella UI né nei log ordinari; SDP, candidate ICE e codici completi mai salvati nei log standard.
-- Nessun linguaggio tecnico WebRTC (Offer/Answer/SDP/ICE) esposto all'utente finale.
+## Privacy & UI Guidelines
+- **Zero plain IPs** in the normal UI and standard logs; signaling codes and IPs are redacted in diagnostic exports.
+- No internal protocol jargon (SDP/ICE/QUIC internals) exposed to end users.

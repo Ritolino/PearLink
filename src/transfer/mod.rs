@@ -706,7 +706,7 @@ mod tests {
 
     #[tokio::test]
     async fn full_transfer_various_sizes_and_integrity() {
-        let dir = std::env::temp_dir().join(format!("droplink_tr_ok_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("peralink_tr_ok_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
 
@@ -737,7 +737,7 @@ mod tests {
 
     #[tokio::test]
     async fn corrupted_chunk_leaves_part_and_fails() {
-        let dir = std::env::temp_dir().join(format!("droplink_tr_bad_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("peralink_tr_bad_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
 
@@ -789,7 +789,7 @@ mod tests {
 
     #[tokio::test]
     async fn resume_after_interruption_and_restart() {
-        let dir = std::env::temp_dir().join(format!("droplink_tr_res_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("peralink_tr_res_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
 
@@ -839,7 +839,7 @@ mod tests {
 
     #[tokio::test]
     async fn resume_rejects_corrupted_part_prefix_and_restarts_cleanly() {
-        let dir = std::env::temp_dir().join(format!("droplink_tr_resbad_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("peralink_tr_resbad_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
 

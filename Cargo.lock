@@ -840,27 +840,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
-name = "droplink"
-version = "1.0.0"
-dependencies = [
- "arboard",
- "base64",
- "eframe",
- "miniz_oxide 0.9.1",
- "quinn",
- "rcgen",
- "rfd",
- "rustls",
- "serde",
- "serde_json",
- "sha2",
- "thiserror 2.0.21",
- "tokio",
- "windows-sys 0.101.0",
- "winresource",
-]
-
-[[package]]
 name = "ecolor"
 version = "0.38.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2278,6 +2257,27 @@ dependencies = [
  "kurbo",
  "linebender_resource_handle",
  "smallvec",
+]
+
+[[package]]
+name = "peralink"
+version = "1.0.0"
+dependencies = [
+ "arboard",
+ "base64",
+ "eframe",
+ "miniz_oxide 0.9.1",
+ "quinn",
+ "rcgen",
+ "rfd",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.21",
+ "tokio",
+ "windows-sys 0.101.0",
+ "winresource",
 ]
 
 [[package]]

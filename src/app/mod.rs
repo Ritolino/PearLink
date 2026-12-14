@@ -87,7 +87,7 @@ pub enum UiEvent {
     UpdateChecked(updater::UpdateCheckState),
 }
 
-pub struct DropLinkApp {
+pub struct PeralinkApp {
     rt: tokio::runtime::Runtime,
     data_dir: PathBuf,
     cfg: AppConfig,
@@ -109,7 +109,7 @@ pub struct DropLinkApp {
     pub(super) update_state: updater::UpdateCheckState,
 }
 
-impl DropLinkApp {
+impl PeralinkApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let rt = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
@@ -121,13 +121,13 @@ impl DropLinkApp {
         apply_theme(&cc.egui_ctx, cfg.dark_mode);
         let (tx, rx) = mpsc::channel();
         let diag = DiagnosticLog::default();
-        diag.push("DropLink started");
+        diag.push("Peralink started");
         let logo_img = egui::ColorImage::from_rgba_unmultiplied(
             [128, 128],
-            include_bytes!("../../assets/droplink-icon-128.rgba"),
+            include_bytes!("../../assets/peralink-icon-128.rgba"),
         );
         let logo_tex = cc.egui_ctx.load_texture(
-            "droplink_logo",
+            "peralink_logo",
             logo_img,
             egui::TextureOptions::LINEAR,
         );
@@ -524,7 +524,7 @@ impl DropLinkApp {
 
 
 
-impl eframe::App for DropLinkApp {
+impl eframe::App for PeralinkApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.poll_events();
 
@@ -556,27 +556,29 @@ pub fn apply_theme(ctx: &egui::Context, dark_mode: Option<bool>) {
     let is_dark = dark_mode.unwrap_or(true);
     let visuals = if is_dark {
         let mut v = egui::Visuals::dark();
-        let bg = egui::Color32::from_rgb(19, 19, 24);
-        let surface = egui::Color32::from_rgb(28, 28, 36);
-        let surface_hover = egui::Color32::from_rgb(38, 38, 49);
-        let border = egui::Color32::from_rgb(46, 46, 58);
-        let accent = egui::Color32::from_rgb(10, 92, 232);
+        let bg = egui::Color32::from_rgb(7, 15, 29);
+        let surface_well = egui::Color32::from_rgb(10, 22, 40);
+        let surface_elevated = egui::Color32::from_rgb(17, 34, 61);
+        let surface_hover = egui::Color32::from_rgb(24, 46, 82);
+        let border = egui::Color32::from_rgba_unmultiplied(255, 255, 255, 31);
+        let accent = egui::Color32::from_rgb(41, 121, 255);
+        let text_secondary = egui::Color32::from_rgb(203, 213, 225);
 
         v.panel_fill = bg;
         v.window_fill = bg;
-        v.extreme_bg_color = egui::Color32::from_rgb(24, 24, 31);
-        v.faint_bg_color = surface;
+        v.extreme_bg_color = surface_well;
+        v.faint_bg_color = surface_well;
 
-        v.widgets.noninteractive.bg_fill = surface;
-        v.widgets.noninteractive.weak_bg_fill = surface;
+        v.widgets.noninteractive.bg_fill = surface_elevated;
+        v.widgets.noninteractive.weak_bg_fill = surface_elevated;
         v.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, border);
-        v.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0, egui::Color32::from_rgb(185, 185, 198));
-        v.widgets.noninteractive.corner_radius = egui::CornerRadius::same(10);
+        v.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0, text_secondary);
+        v.widgets.noninteractive.corner_radius = egui::CornerRadius::same(12);
 
-        v.widgets.inactive.bg_fill = surface;
-        v.widgets.inactive.weak_bg_fill = surface;
+        v.widgets.inactive.bg_fill = surface_elevated;
+        v.widgets.inactive.weak_bg_fill = surface_elevated;
         v.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, border);
-        v.widgets.inactive.fg_stroke = egui::Stroke::new(1.0, egui::Color32::from_rgb(232, 232, 240));
+        v.widgets.inactive.fg_stroke = egui::Stroke::new(1.0, egui::Color32::WHITE);
         v.widgets.inactive.corner_radius = egui::CornerRadius::same(10);
 
         v.widgets.hovered.bg_fill = surface_hover;
@@ -585,7 +587,7 @@ pub fn apply_theme(ctx: &egui::Context, dark_mode: Option<bool>) {
         v.widgets.hovered.fg_stroke = egui::Stroke::new(1.0, egui::Color32::WHITE);
         v.widgets.hovered.corner_radius = egui::CornerRadius::same(10);
 
-        v.widgets.active.bg_fill = egui::Color32::from_rgb(48, 48, 64);
+        v.widgets.active.bg_fill = surface_hover;
         v.widgets.active.bg_stroke = egui::Stroke::new(1.0, accent);
         v.widgets.active.fg_stroke = egui::Stroke::new(1.0, egui::Color32::WHITE);
         v.widgets.active.corner_radius = egui::CornerRadius::same(10);
@@ -595,31 +597,43 @@ pub fn apply_theme(ctx: &egui::Context, dark_mode: Option<bool>) {
         v
     } else {
         let mut v = egui::Visuals::light();
-        let bg = egui::Color32::from_rgb(245, 245, 247);
-        let surface = egui::Color32::WHITE;
-        let border = egui::Color32::from_rgb(220, 220, 228);
-        let accent = egui::Color32::from_rgb(0, 82, 224);
+        let bg = egui::Color32::WHITE;
+        let surface_ice = egui::Color32::from_rgb(245, 248, 255);
+        let surface_hover = egui::Color32::from_rgb(235, 242, 255);
+        let border = egui::Color32::from_rgb(226, 234, 248);
+        let accent = egui::Color32::from_rgb(0, 87, 255);
+        let deep_navy = egui::Color32::from_rgb(10, 22, 40);
 
         v.panel_fill = bg;
         v.window_fill = bg;
-        v.extreme_bg_color = surface;
-        v.faint_bg_color = egui::Color32::from_rgb(236, 236, 241);
+        v.extreme_bg_color = bg;
+        v.faint_bg_color = surface_ice;
 
-        v.widgets.noninteractive.bg_fill = surface;
+        v.widgets.noninteractive.bg_fill = surface_ice;
+        v.widgets.noninteractive.weak_bg_fill = surface_ice;
         v.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, border);
-        v.widgets.noninteractive.corner_radius = egui::CornerRadius::same(10);
+        v.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0, deep_navy);
+        v.widgets.noninteractive.corner_radius = egui::CornerRadius::same(12);
 
-        v.widgets.inactive.bg_fill = egui::Color32::from_rgb(236, 236, 242);
-        v.widgets.inactive.weak_bg_fill = egui::Color32::from_rgb(236, 236, 242);
+        v.widgets.inactive.bg_fill = surface_ice;
+        v.widgets.inactive.weak_bg_fill = surface_ice;
         v.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, border);
+        v.widgets.inactive.fg_stroke = egui::Stroke::new(1.0, deep_navy);
         v.widgets.inactive.corner_radius = egui::CornerRadius::same(10);
 
-        v.widgets.hovered.bg_fill = egui::Color32::from_rgb(228, 228, 238);
+        v.widgets.hovered.bg_fill = surface_hover;
+        v.widgets.hovered.weak_bg_fill = surface_hover;
         v.widgets.hovered.bg_stroke = egui::Stroke::new(1.0, accent);
+        v.widgets.hovered.fg_stroke = egui::Stroke::new(1.0, deep_navy);
         v.widgets.hovered.corner_radius = egui::CornerRadius::same(10);
 
+        v.widgets.active.bg_fill = surface_hover;
+        v.widgets.active.bg_stroke = egui::Stroke::new(1.0, accent);
+        v.widgets.active.fg_stroke = egui::Stroke::new(1.0, deep_navy);
         v.widgets.active.corner_radius = egui::CornerRadius::same(10);
+
         v.selection.bg_fill = accent;
+        v.selection.stroke = egui::Stroke::new(1.0, egui::Color32::WHITE);
         v
     };
 

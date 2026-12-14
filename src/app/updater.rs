@@ -1,5 +1,5 @@
-pub const GITHUB_REPO_URL: &str = "https://github.com/Ritolino/DropLink";
-pub const GITHUB_RELEASES_URL: &str = "https://github.com/Ritolino/DropLink/releases/latest";
+pub const GITHUB_REPO_URL: &str = "https://github.com/Ritolino/Peralink";
+pub const GITHUB_RELEASES_URL: &str = "https://github.com/Ritolino/Peralink/releases/latest";
 
 #[derive(Debug, Clone)]
 pub enum UpdateCheckState {
@@ -59,7 +59,7 @@ fn fetch_latest_tag() -> Result<Option<String>, String> {
     }
 
     unsafe {
-        let ua = wide("DropLink-Updater/1.0");
+        let ua = wide("Peralink-Updater/1.0");
         let session = WinHttpOpen(
             ua.as_ptr(),
             WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
@@ -79,7 +79,7 @@ fn fetch_latest_tag() -> Result<Option<String>, String> {
         }
 
         let verb = wide("GET");
-        let path = wide("/repos/Ritolino/DropLink/releases/latest");
+        let path = wide("/repos/Ritolino/Peralink/releases/latest");
         let req = WinHttpOpenRequest(
             conn,
             verb.as_ptr(),

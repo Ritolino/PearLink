@@ -1,0 +1,64 @@
+/* ==========================================================================
+   Peralink Brand Design Tokens
+   Direction: Friendly Tech / Playful Precision
+   ========================================================================== */
+
+:root {
+  /* Brand Colors */
+  --pl-blue-primary: #0057FF;
+  --pl-blue-hover: #0046D5;
+  --pl-blue-bright: #2979FF;
+  --pl-blue-tint: #EBF2FF;
+  --pl-navy-deep: #0A1628;
+  --pl-ice-soft: #F5F8FF;
+  --pl-ice-border: #E2EAF8;
+  --pl-white: #FFFFFF;
+
+  /* Semantic Surfaces & Ink (Light Mode) */
+  --pl-bg: #FFFFFF;
+  --pl-surface: #F5F8FF;
+  --pl-surface-elevated: #FFFFFF;
+  --pl-text-primary: #0A1628;
+  --pl-text-secondary: #475569;
+  --pl-text-muted: #64748B;
+  --pl-accent: #0057FF;
+  --pl-accent-contrast: #FFFFFF;
+  --pl-border: #E2EAF8;
+
+  /* Status Colors */
+  --pl-success: #10B981;
+  --pl-warning: #F59E0B;
+  --pl-danger: #EF4444;
+
+  /* Typography */
+  --pl-font-display: 'Plus Jakarta Sans', 'Outfit', 'Inter', system-ui, -apple-system, sans-serif;
+  --pl-font-body: 'Inter', system-ui, -apple-system, sans-serif;
+  --pl-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Radii */
+  --pl-radius-sm: 8px;
+  --pl-radius-md: 14px;
+  --pl-radius-lg: 20px;
+  --pl-radius-squircle: 22%;
+  --pl-radius-pill: 9999px;
+
+  /* Shadows */
+  --pl-shadow-sm: 0 2px 8px rgba(10, 22, 40, 0.05);
+  --pl-shadow-md: 0 10px 30px rgba(10, 22, 40, 0.08);
+  --pl-shadow-blue: 0 10px 24px rgba(0, 87, 255, 0.24);
+}
+
+[data-theme="dark"] {
+  --pl-bg: #070F1D;
+  --pl-surface: #0A1628;
+  --pl-surface-elevated: #11223D;
+  --pl-text-primary: #FFFFFF;
+  --pl-text-secondary: #CBD5E1;
+  --pl-text-muted: #94A3B8;
+  --pl-accent: #2979FF;
+  --pl-accent-contrast: #FFFFFF;
+  --pl-border: rgba(255, 255, 255, 0.12);
+  --pl-shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.35);
+  --pl-shadow-md: 0 14px 36px rgba(0, 0, 0, 0.45);
+  --pl-shadow-blue: 0 10px 26px rgba(41, 121, 255, 0.3);
+}

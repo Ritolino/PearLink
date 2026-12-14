@@ -1,10 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use droplink::app::DropLinkApp;
-use droplink::config::{load_or_default, resolve_data_dir};
-use droplink::diagnostics::redact_sensitive;
-use droplink::network::{create_answer, create_offer, init_crypto};
-use droplink::transfer::{receive_file, send_file};
+use peralink::app::PeralinkApp;
+use peralink::config::{load_or_default, resolve_data_dir};
+use peralink::diagnostics::redact_sensitive;
+use peralink::network::{create_answer, create_offer, init_crypto};
+use peralink::transfer::{receive_file, send_file};
 use eframe::egui;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
@@ -14,7 +14,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.is_empty() {
         let icon = std::sync::Arc::new(egui::IconData {
-            rgba: include_bytes!("../assets/droplink-icon-128.rgba").to_vec(),
+            rgba: include_bytes!("../assets/peralink-icon-128.rgba").to_vec(),
             width: 128,
             height: 128,
         });
@@ -26,9 +26,9 @@ fn main() {
             ..Default::default()
         };
         let _ = eframe::run_native(
-            "DropLink",
+            "Peralink",
             options,
-            Box::new(|cc| Ok(Box::new(DropLinkApp::new(cc)))),
+            Box::new(|cc| Ok(Box::new(PeralinkApp::new(cc)))),
         );
         return;
     }
