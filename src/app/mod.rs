@@ -1,16 +1,27 @@
 mod updater;
 mod views;
 
-use crate::config::{load_or_default, resolve_data_dir, save_config, AppConfig};
+use crate::config::{load_or_default, resolve_data_dir, save_config, AppConfig, ConnectionMode};
 use crate::diagnostics::DiagnosticLog;
-use crate::network::{create_answer, create_offer, ConnectionKind, OfferSession};
+use crate::network::rendezvous::{
+    spawn_report_transfer, start_server_receive_session_with_diag,
+    start_server_send_session_with_diag, test_server_connection,
+};
+use crate::network::{
+    create_answer_with_diag, create_offer_with_diag, spawn_pause_sync, ConnectionKind,
+    OfferSession, QuinnLink,
+};
+use crate::storage::manifest::{
+    current_unix_secs, delete_pending_incoming, load_interrupted_transfers,
+    record_interrupted_send, remove_interrupted_send, InterruptedSend, InterruptedTransfers,
+};
 use crate::transfer::{
     receive_file_with_control, send_file_with_control, IncomingOffer, TransferControl,
     TransferSummary,
 };
 use eframe::egui;
-use std::path::PathBuf;
-use std::sync::atomic::Ordering;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
@@ -22,11 +33,22 @@ pub enum Screen {
     Settings,
 }
 
+pub enum ServerTestState {
+    Idle,
+    Testing,
+    Ok(String),
+    Err(String),
+}
+
 #[derive(Debug, Clone)]
 pub enum TransferPhase {
     Idle,
     PreparingCode,
     WaitingPeerCode,
+    WaitingShortCode {
+        code: String,
+        expires_at: Instant,
+    },
     Connecting,
     WaitingAccept {
         offer: IncomingOffer,
@@ -61,6 +83,11 @@ pub enum UiEvent {
         offer: OfferSession,
         keepalive_stop: Arc<std::sync::atomic::AtomicBool>,
     },
+    ShortCodeReady {
+        code: String,
+        ttl_secs: u64,
+    },
+    ServerTestDone(Result<String, String>),
     AnswerCodeReady(String),
     IncomingAcceptPrompt {
         offer: IncomingOffer,
@@ -80,6 +107,7 @@ pub enum UiEvent {
         done: u64,
         total: u64,
     },
+    RemotePaused(bool),
     Finished {
         summary: TransferSummary,
         is_sender: bool,
@@ -99,8 +127,10 @@ pub struct PearLinkApp {
     offer_code_display: String,
     answer_code_display: String,
     remote_code_input: String,
+    pub(super) short_code_input: String,
     pending_offer: Option<OfferSession>,
     keepalive_stop: Option<Arc<std::sync::atomic::AtomicBool>>,
+    rendezvous_cancel: Option<Arc<std::sync::atomic::AtomicBool>>,
     control: Option<Arc<TransferControl>>,
     rx: mpsc::Receiver<UiEvent>,
     tx: mpsc::Sender<UiEvent>,
@@ -108,6 +138,9 @@ pub struct PearLinkApp {
     stun_servers_text: String,
     pub(super) logo_tex: egui::TextureHandle,
     pub(super) update_state: updater::UpdateCheckState,
+    pub(super) server_test_state: ServerTestState,
+    pub(super) interrupted: InterruptedTransfers,
+    pub(super) failed_partial_path: Option<String>,
 }
 
 impl PearLinkApp {
@@ -134,6 +167,8 @@ impl PearLinkApp {
             egui::TextureOptions::LINEAR,
         );
 
+        let interrupted = load_interrupted_transfers(&data_dir, &cfg.download_dir);
+
         Self {
             rt,
             data_dir,
@@ -145,8 +180,10 @@ impl PearLinkApp {
             offer_code_display: String::new(),
             answer_code_display: String::new(),
             remote_code_input: String::new(),
+            short_code_input: String::new(),
             pending_offer: None,
             keepalive_stop: None,
+            rendezvous_cancel: None,
             control: None,
             rx,
             tx,
@@ -154,6 +191,48 @@ impl PearLinkApp {
             stun_servers_text,
             logo_tex,
             update_state: updater::UpdateCheckState::Idle,
+            server_test_state: ServerTestState::Idle,
+            interrupted,
+            failed_partial_path: None,
+        }
+    }
+
+    pub(super) fn refresh_interrupted(&mut self) {
+        self.interrupted = load_interrupted_transfers(&self.data_dir, &self.cfg.download_dir);
+    }
+
+    pub(super) fn delete_partial(&mut self, final_path: &str) {
+        if delete_pending_incoming(&self.cfg.download_dir, Path::new(final_path)).is_ok() {
+            if self.failed_partial_path.as_deref() == Some(final_path) {
+                self.failed_partial_path = None;
+            }
+            self.refresh_interrupted();
+            self.toast("Partial file deleted.");
+        } else {
+            self.toast("Failed to delete partial file.");
+        }
+    }
+
+    pub(super) fn remove_interrupted_send(&mut self, file_path: &str) {
+        if remove_interrupted_send(&self.data_dir, file_path) {
+            self.refresh_interrupted();
+            self.toast("Removed from list.");
+        }
+    }
+
+    pub(super) fn resume_interrupted_send(&mut self, ctx: &egui::Context, file_path: &str) {
+        let p = PathBuf::from(file_path);
+        if !p.is_file() {
+            self.toast("Original file not found.");
+            return;
+        }
+        self.reset_session();
+        self.selected_file = Some(p);
+        if self.cfg.connection_mode == ConnectionMode::SelfHosted {
+            self.start_server_send(ctx);
+        } else {
+            self.screen = Screen::Send;
+            self.start_generate_offer(ctx);
         }
     }
 
@@ -179,8 +258,11 @@ impl PearLinkApp {
         let _ = save_config(&self.data_dir, &self.cfg);
     }
 
-    fn reset_session(&mut self) {
+    pub(super) fn reset_session(&mut self) {
         if let Some(stop) = self.keepalive_stop.take() {
+            stop.store(true, Ordering::Relaxed);
+        }
+        if let Some(stop) = self.rendezvous_cancel.take() {
             stop.store(true, Ordering::Relaxed);
         }
         if let Some(ctrl) = self.control.take() {
@@ -190,7 +272,161 @@ impl PearLinkApp {
         self.offer_code_display.clear();
         self.answer_code_display.clear();
         self.remote_code_input.clear();
+        self.short_code_input.clear();
+        self.failed_partial_path = None;
         self.phase = TransferPhase::Idle;
+    }
+
+    pub(super) fn start_server_test(&mut self, ctx: &egui::Context) {
+        if matches!(self.server_test_state, ServerTestState::Testing) {
+            return;
+        }
+        self.server_test_state = ServerTestState::Testing;
+        let url = self.cfg.server_url.clone();
+        let token = self.cfg.server_token.clone();
+        let tx = self.tx.clone();
+        let ctx = ctx.clone();
+
+        self.rt.spawn(async move {
+            let res = test_server_connection(&url, &token)
+                .await
+                .map_err(|e| e.to_string());
+            let _ = tx.send(UiEvent::ServerTestDone(res));
+            ctx.request_repaint();
+        });
+    }
+
+    pub(super) fn start_server_send(&mut self, ctx: &egui::Context) {
+        let Some(file_path) = self.selected_file.clone() else {
+            return;
+        };
+        self.reset_session();
+        let ctrl = Arc::new(TransferControl::default());
+        let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        self.control = Some(ctrl.clone());
+        self.rendezvous_cancel = Some(cancel.clone());
+        self.phase = TransferPhase::PreparingCode;
+        self.screen = Screen::Send;
+
+        let tx = self.tx.clone();
+        let ctx = ctx.clone();
+        let url = self.cfg.server_url.clone();
+        let token = self.cfg.server_token.clone();
+        let stun_en = self.cfg.stun_enabled;
+        let stun_srv = self.cfg.stun_servers.clone();
+        let nick = self.cfg.nickname.clone();
+        let chunk_size = self.cfg.normalized_chunk_size();
+        let file_name = file_path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("file")
+            .to_string();
+        let total = std::fs::metadata(&file_path).map(|m| m.len()).unwrap_or(0);
+        self.diag
+            .push("Creating 6-digit pairing room on rendezvous server...");
+        let diag = self.diag.clone();
+
+        let data_dir = self.data_dir.clone();
+        self.rt.spawn(async move {
+            let tx_code = tx.clone();
+            let ctx_code = ctx.clone();
+            let cancel_check = cancel.clone();
+            let res = start_server_send_session_with_diag(
+                &url,
+                &token,
+                stun_en,
+                &stun_srv,
+                &nick,
+                cancel,
+                Some(diag),
+                move |code, ttl_secs| {
+                    let _ = tx_code.send(UiEvent::ShortCodeReady { code, ttl_secs });
+                    ctx_code.request_repaint();
+                },
+            )
+            .await;
+
+            match res {
+                Ok(link) => {
+                    run_send_on_link(
+                        link,
+                        file_path,
+                        file_name,
+                        total,
+                        chunk_size,
+                        nick,
+                        data_dir,
+                        Some((url, token)),
+                        ctrl,
+                        tx,
+                        ctx.clone(),
+                    )
+                    .await;
+                }
+                Err(e) => {
+                    if !cancel_check.load(Ordering::Relaxed) {
+                        let _ = tx.send(UiEvent::Error(e.to_string()));
+                    }
+                }
+            }
+            ctx.request_repaint();
+        });
+    }
+
+    pub(super) fn start_server_receive(&mut self, ctx: &egui::Context) {
+        let code = self.short_code_input.trim().to_string();
+        if code.is_empty() {
+            return;
+        }
+        self.reset_session();
+        let ctrl = Arc::new(TransferControl::default());
+        self.control = Some(ctrl.clone());
+        self.phase = TransferPhase::Connecting;
+        self.screen = Screen::Receive;
+
+        let tx = self.tx.clone();
+        let ctx = ctx.clone();
+        let url = self.cfg.server_url.clone();
+        let token = self.cfg.server_token.clone();
+        let stun_en = self.cfg.stun_enabled;
+        let stun_srv = self.cfg.stun_servers.clone();
+        let nick = self.cfg.nickname.clone();
+        let out_dir = self.cfg.download_dir.clone();
+        let auto_accept = self.cfg.auto_accept;
+        self.diag
+            .push("Joining pairing room on rendezvous server...");
+        let diag = self.diag.clone();
+
+        self.rt.spawn(async move {
+            match start_server_receive_session_with_diag(
+                &url,
+                &token,
+                &code,
+                stun_en,
+                &stun_srv,
+                &nick,
+                Some(diag),
+            )
+            .await
+            {
+                Ok(link) => {
+                    run_receive_on_link(
+                        link,
+                        out_dir,
+                        auto_accept,
+                        Some((url, token)),
+                        ctrl,
+                        tx,
+                        ctx.clone(),
+                    )
+                    .await;
+                }
+                Err(e) => {
+                    let _ = tx.send(UiEvent::Error(e.to_string()));
+                }
+            }
+            ctx.request_repaint();
+        });
     }
 
     fn start_generate_offer(&mut self, ctx: &egui::Context) {
@@ -202,9 +438,10 @@ impl PearLinkApp {
         let stun_srv = self.cfg.stun_servers.clone();
         let nick = self.cfg.nickname.clone();
         self.diag.push("Generating connection code...");
+        let diag = self.diag.clone();
 
         self.rt.spawn(async move {
-            match create_offer(stun_en, &stun_srv, &nick).await {
+            match create_offer_with_diag(stun_en, &stun_srv, &nick, Some(diag)).await {
                 Ok(offer) => {
                     let code = offer.offer_code.clone();
                     let keepalive_stop = offer.start_nat_keepalive();
@@ -249,50 +486,24 @@ impl PearLinkApp {
             .to_string();
         let total = std::fs::metadata(&file_path).map(|m| m.len()).unwrap_or(0);
 
+        let data_dir = self.data_dir.clone();
         self.rt.spawn(async move {
             match offer.connect_with_answer(&raw_answer).await {
-                Ok(mut link) => {
-                    let _ = tx.send(UiEvent::TransferStarted {
+                Ok(link) => {
+                    run_send_on_link(
+                        link,
+                        file_path,
                         file_name,
-                        peer_nick: link.peer_nickname.clone(),
-                        sas_code: link.sas_code.clone(),
-                        conn_kind: link.connection_kind,
                         total,
-                        is_sender: true,
-                    });
-                    ctx.request_repaint();
-
-                    let tx_p = tx.clone();
-                    let ctx_p = ctx.clone();
-                    let mut last_ui = Instant::now() - Duration::from_secs(1);
-                    let res = send_file_with_control(
-                        &mut link,
-                        &file_path,
                         chunk_size,
-                        &nick,
-                        &ctrl,
-                        |done, tot| {
-                            if last_ui.elapsed() >= Duration::from_millis(100) || done == tot {
-                                let _ = tx_p.send(UiEvent::Progress { done, total: tot });
-                                ctx_p.request_repaint();
-                                last_ui = Instant::now();
-                            }
-                        },
+                        nick,
+                        data_dir,
+                        None,
+                        ctrl,
+                        tx,
+                        ctx.clone(),
                     )
                     .await;
-                    link.close().await;
-
-                    match res {
-                        Ok(summary) => {
-                            let _ = tx.send(UiEvent::Finished {
-                                summary,
-                                is_sender: true,
-                            });
-                        }
-                        Err(e) => {
-                            let _ = tx.send(UiEvent::Error(e.to_string()));
-                        }
-                    }
                 }
                 Err(e) => {
                     let _ = tx.send(UiEvent::Error(e.to_string()));
@@ -317,9 +528,13 @@ impl PearLinkApp {
         let ctrl = Arc::new(TransferControl::default());
         self.control = Some(ctrl.clone());
         self.diag.push("Generating response code...");
+        let diag = self.diag.clone();
 
         self.rt.spawn(async move {
-            let answer = match create_answer(&raw_offer, stun_en, &stun_srv, &nick).await {
+            let answer =
+                match create_answer_with_diag(&raw_offer, stun_en, &stun_srv, &nick, Some(diag))
+                    .await
+                {
                 Ok(a) => a,
                 Err(e) => {
                     let _ = tx.send(UiEvent::Error(e.to_string()));
@@ -331,7 +546,7 @@ impl PearLinkApp {
             let _ = tx.send(UiEvent::AnswerCodeReady(code));
             ctx.request_repaint();
 
-            let mut link = match answer.wait_connected().await {
+            let link = match answer.wait_connected().await {
                 Ok(l) => l,
                 Err(e) => {
                     let _ = tx.send(UiEvent::Error(e.to_string()));
@@ -340,63 +555,7 @@ impl PearLinkApp {
                 }
             };
 
-            let sas_code = link.sas_code.clone();
-            let conn_kind = link.connection_kind;
-            let tx_cb = tx.clone();
-            let ctx_cb = ctx.clone();
-            let tx_prog = tx.clone();
-            let ctx_prog = ctx.clone();
-            let mut last_ui = Instant::now();
-
-            let res = receive_file_with_control(
-                &mut link,
-                &out_dir,
-                &ctrl,
-                |offer| {
-                    let (d_tx, d_rx) = mpsc::sync_channel::<bool>(1);
-                    let _ = tx_cb.send(UiEvent::IncomingAcceptPrompt {
-                        offer: offer.clone(),
-                        sas_code: sas_code.clone(),
-                        conn_kind,
-                        decision_tx: d_tx,
-                    });
-                    ctx_cb.request_repaint();
-                    let accepted = d_rx.recv().unwrap_or(false);
-                    if accepted {
-                        let _ = tx_cb.send(UiEvent::TransferStarted {
-                            file_name: offer.sanitized_name.clone(),
-                            peer_nick: offer.peer_nickname.clone(),
-                            sas_code: sas_code.clone(),
-                            conn_kind,
-                            total: offer.size,
-                            is_sender: false,
-                        });
-                        ctx_cb.request_repaint();
-                    }
-                    accepted
-                },
-                |done, total| {
-                    if last_ui.elapsed() >= Duration::from_millis(80) || done == total {
-                        last_ui = Instant::now();
-                        let _ = tx_prog.send(UiEvent::Progress { done, total });
-                        ctx_prog.request_repaint();
-                    }
-                },
-            )
-            .await;
-
-            link.close().await;
-            match res {
-                Ok(summary) => {
-                    let _ = tx.send(UiEvent::Finished {
-                        summary,
-                        is_sender: false,
-                    });
-                }
-                Err(e) => {
-                    let _ = tx.send(UiEvent::Error(e.to_string()));
-                }
-            }
+            run_receive_on_link(link, out_dir, false, None, ctrl, tx, ctx.clone()).await;
             ctx.request_repaint();
         });
     }
@@ -415,6 +574,20 @@ impl PearLinkApp {
                     self.keepalive_stop = Some(keepalive_stop);
                     self.phase = TransferPhase::WaitingPeerCode;
                     self.toast("Connection code copied to clipboard.");
+                }
+                UiEvent::ShortCodeReady { code, ttl_secs } => {
+                    copy_clipboard(&code);
+                    self.phase = TransferPhase::WaitingShortCode {
+                        code,
+                        expires_at: Instant::now() + Duration::from_secs(ttl_secs),
+                    };
+                    self.toast("6-digit code copied to clipboard.");
+                }
+                UiEvent::ServerTestDone(res) => {
+                    self.server_test_state = match res {
+                        Ok(msg) => ServerTestState::Ok(msg),
+                        Err(err) => ServerTestState::Err(err),
+                    };
                 }
                 UiEvent::AnswerCodeReady(code) => {
                     copy_clipboard(&code);
@@ -443,6 +616,10 @@ impl PearLinkApp {
                     total,
                     is_sender,
                 } => {
+                    self.offer_code_display.clear();
+                    self.answer_code_display.clear();
+                    self.remote_code_input.clear();
+                    self.short_code_input.clear();
                     self.diag.push(&format!(
                         "Connected ({}), SAS {}",
                         conn_kind.label(),
@@ -464,7 +641,10 @@ impl PearLinkApp {
                     };
                 }
                 UiEvent::Progress { done, total } => {
-                    let paused = self.control.as_ref().is_some_and(|c| c.is_paused());
+                    let paused = self
+                        .control
+                        .as_ref()
+                        .is_some_and(|c| c.is_paused() || c.is_remote_paused());
                     if let TransferPhase::Transferring {
                         done: d,
                         total: t,
@@ -512,12 +692,32 @@ impl PearLinkApp {
                         }
                     }
                 }
+                UiEvent::RemotePaused(paused) => {
+                    if !paused {
+                        if let TransferPhase::Transferring {
+                            done,
+                            last_sample_at,
+                            last_sample_bytes,
+                            ..
+                        } = &mut self.phase
+                        {
+                            *last_sample_at = Instant::now();
+                            *last_sample_bytes = *done;
+                        }
+                    }
+                }
                 UiEvent::Finished { summary, is_sender } => {
+                    self.offer_code_display.clear();
+                    self.answer_code_display.clear();
+                    self.remote_code_input.clear();
+                    self.short_code_input.clear();
                     self.diag.push(&format!(
                         "Transfer completed ({:.2} MB/s)",
                         summary.avg_mb_per_sec
                     ));
                     self.control = None;
+                    self.failed_partial_path = None;
+                    self.refresh_interrupted();
                     self.phase = TransferPhase::Completed { summary, is_sender };
                 }
                 UiEvent::Error(msg) => {
@@ -526,6 +726,22 @@ impl PearLinkApp {
                     if let Some(stop) = self.keepalive_stop.take() {
                         stop.store(true, Ordering::Relaxed);
                     }
+                    let active_recv_name = match &self.phase {
+                        TransferPhase::Transferring {
+                            file_name,
+                            is_sender: false,
+                            ..
+                        } => Some(file_name.clone()),
+                        _ => None,
+                    };
+                    self.refresh_interrupted();
+                    self.failed_partial_path = active_recv_name.and_then(|name| {
+                        self.interrupted
+                            .incoming
+                            .iter()
+                            .find(|item| item.sanitized_name == name)
+                            .map(|item| item.final_path.clone())
+                    });
                     self.phase = TransferPhase::Failed(msg);
                 }
                 UiEvent::UpdateChecked(state) => {
@@ -549,6 +765,9 @@ impl eframe::App for PearLinkApp {
             if path.is_file() {
                 self.selected_file = Some(path.to_path_buf());
                 self.screen = Screen::Send;
+                if self.cfg.connection_mode == ConnectionMode::SelfHosted {
+                    self.start_server_send(ui.ctx());
+                }
             }
         }
 
@@ -737,4 +956,223 @@ pub fn copy_clipboard(text: &str) -> bool {
 
 pub fn read_clipboard() -> Option<String> {
     arboard::Clipboard::new().ok().and_then(|mut cb| cb.get_text().ok())
+}
+
+async fn run_send_on_link(
+    mut link: QuinnLink,
+    file_path: PathBuf,
+    file_name: String,
+    total: u64,
+    chunk_size: usize,
+    nick: String,
+    data_dir: PathBuf,
+    report_ctx: Option<(String, String)>,
+    ctrl: Arc<TransferControl>,
+    tx: mpsc::Sender<UiEvent>,
+    ctx: egui::Context,
+) {
+    let conn_label = link.connection_kind.label().to_string();
+    let receipt = link.rendezvous_receipt.clone();
+    let file_name_for_history = file_name.clone();
+    let _ = tx.send(UiEvent::TransferStarted {
+        file_name,
+        peer_nick: link.peer_nickname.clone(),
+        sas_code: link.sas_code.clone(),
+        conn_kind: link.connection_kind,
+        total,
+        is_sender: true,
+    });
+    ctx.request_repaint();
+
+    let tx_pause = tx.clone();
+    let ctx_pause = ctx.clone();
+    spawn_pause_sync(link.conn_handle(), ctrl.clone(), move |paused| {
+        let _ = tx_pause.send(UiEvent::RemotePaused(paused));
+        ctx_pause.request_repaint();
+    });
+
+    let last_done = Arc::new(AtomicU64::new(0));
+    let last_done_cb = last_done.clone();
+    let tx_p = tx.clone();
+    let ctx_p = ctx.clone();
+    let mut last_ui = Instant::now() - Duration::from_secs(1);
+    let res = send_file_with_control(
+        &mut link,
+        &file_path,
+        chunk_size,
+        &nick,
+        &ctrl,
+        |done, tot| {
+            last_done_cb.store(done, Ordering::Relaxed);
+            if last_ui.elapsed() >= Duration::from_millis(100) || done == tot {
+                let _ = tx_p.send(UiEvent::Progress { done, total: tot });
+                ctx_p.request_repaint();
+                last_ui = Instant::now();
+            }
+        },
+    )
+    .await;
+    link.close().await;
+
+    match res {
+        Ok(summary) => {
+            remove_interrupted_send(&data_dir, &file_path.to_string_lossy());
+            if let Some((srv_url, srv_tok)) = report_ctx {
+                spawn_report_transfer(
+                    srv_url,
+                    srv_tok,
+                    summary.bytes_transferred,
+                    summary.duration_secs,
+                    summary.avg_mb_per_sec,
+                    conn_label,
+                    true,
+                    receipt,
+                    "send",
+                );
+            }
+            let _ = tx.send(UiEvent::Finished {
+                summary,
+                is_sender: true,
+            });
+        }
+        Err(e) => {
+            if total > 0 {
+                record_interrupted_send(
+                    &data_dir,
+                    InterruptedSend {
+                        file_path: file_path.to_string_lossy().to_string(),
+                        file_name: file_name_for_history,
+                        total_size: total,
+                        sent_bytes: last_done.load(Ordering::Relaxed),
+                        updated_unix: current_unix_secs(),
+                    },
+                );
+            }
+            if let Some((srv_url, srv_tok)) = report_ctx {
+                spawn_report_transfer(srv_url, srv_tok, 0, 0.0, 0.0, conn_label, false, receipt, "send");
+            }
+            let _ = tx.send(UiEvent::Error(e.to_string()));
+        }
+    }
+}
+
+async fn run_receive_on_link(
+    mut link: QuinnLink,
+    out_dir: PathBuf,
+    auto_accept: bool,
+    report_ctx: Option<(String, String)>,
+    ctrl: Arc<TransferControl>,
+    tx: mpsc::Sender<UiEvent>,
+    ctx: egui::Context,
+) {
+    let sas_code = link.sas_code.clone();
+    let conn_kind = link.connection_kind;
+    let conn_label = conn_kind.label().to_string();
+    let receipt = link.rendezvous_receipt.clone();
+    let conn = link.conn_handle();
+    let tx_pause = tx.clone();
+    let ctx_pause = ctx.clone();
+    spawn_pause_sync(conn.clone(), ctrl.clone(), move |paused| {
+        let _ = tx_pause.send(UiEvent::RemotePaused(paused));
+        ctx_pause.request_repaint();
+    });
+    let peer_closed_during_prompt = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let peer_closed_flag = peer_closed_during_prompt.clone();
+    let ctrl_prompt = ctrl.clone();
+    let tx_cb = tx.clone();
+    let ctx_cb = ctx.clone();
+    let tx_prog = tx.clone();
+    let ctx_prog = ctx.clone();
+    let mut last_ui = Instant::now();
+
+    let res = receive_file_with_control(
+        &mut link,
+        &out_dir,
+        &ctrl,
+        |offer| {
+            let accepted = if auto_accept {
+                true
+            } else {
+                let (d_tx, d_rx) = mpsc::sync_channel::<bool>(1);
+                let _ = tx_cb.send(UiEvent::IncomingAcceptPrompt {
+                    offer: offer.clone(),
+                    sas_code: sas_code.clone(),
+                    conn_kind,
+                    decision_tx: d_tx,
+                });
+                ctx_cb.request_repaint();
+                loop {
+                    match d_rx.recv_timeout(Duration::from_millis(200)) {
+                        Ok(v) => break v,
+                        Err(mpsc::RecvTimeoutError::Timeout) => {
+                            if conn.close_reason().is_some() {
+                                peer_closed_flag.store(true, Ordering::Relaxed);
+                                break false;
+                            }
+                            if ctrl_prompt.is_cancelled() {
+                                break false;
+                            }
+                        }
+                        Err(mpsc::RecvTimeoutError::Disconnected) => break false,
+                    }
+                }
+            };
+            if accepted {
+                let _ = tx_cb.send(UiEvent::TransferStarted {
+                    file_name: offer.sanitized_name.clone(),
+                    peer_nick: offer.peer_nickname.clone(),
+                    sas_code: sas_code.clone(),
+                    conn_kind,
+                    total: offer.size,
+                    is_sender: false,
+                });
+                ctx_cb.request_repaint();
+            }
+            accepted
+        },
+        |done, total| {
+            if last_ui.elapsed() >= Duration::from_millis(80) || done == total {
+                last_ui = Instant::now();
+                let _ = tx_prog.send(UiEvent::Progress { done, total });
+                ctx_prog.request_repaint();
+            }
+        },
+    )
+    .await;
+
+    link.close().await;
+    match res {
+        Ok(summary) => {
+            if let Some((srv_url, srv_tok)) = report_ctx {
+                spawn_report_transfer(
+                    srv_url,
+                    srv_tok,
+                    summary.bytes_transferred,
+                    summary.duration_secs,
+                    summary.avg_mb_per_sec,
+                    conn_label,
+                    true,
+                    receipt,
+                    "recv",
+                );
+            }
+            let _ = tx.send(UiEvent::Finished {
+                summary,
+                is_sender: false,
+            });
+        }
+        Err(e) => {
+            if let Some((srv_url, srv_tok)) = report_ctx {
+                spawn_report_transfer(srv_url, srv_tok, 0, 0.0, 0.0, conn_label, false, receipt, "recv");
+            }
+            let msg = if matches!(e, crate::transfer::TransferError::Rejected)
+                && peer_closed_during_prompt.load(Ordering::Relaxed)
+            {
+                "Transfer cancelled by sender.".to_string()
+            } else {
+                e.to_string()
+            };
+            let _ = tx.send(UiEvent::Error(msg));
+        }
+    }
 }

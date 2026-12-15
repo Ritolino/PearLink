@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PearLink Server — Internal Dashboard</title>
+  <style>
+    :root {
+      --bg: #070f1d;
+      --surface: rgba(17, 34, 61, 0.78);
+      --surface-solid: #11223d;
+      --well: #091324;
+      --border: rgba(255, 255, 255, 0.09);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --text: #e8eef8;
+      --muted: #9fb0c7;
+      --accent: #2979ff;
+      --accent-hover: #3b86ff;
+      --ok: #10b981;
+      --warn: #f59e0b;
+      --err: #ef4444;
+      --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+      --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif;
+      background:
+        radial-gradient(900px 420px at 18% -10%, rgba(41, 121, 255, 0.14), transparent 70%),
+        var(--bg);
+      color: var(--text);
+      padding: 28px 20px;
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+    .wrap { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+    header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+    h1 {
+      font-size: 22px; font-weight: 700; letter-spacing: -0.025em;
+      line-height: 1.15; font-optical-sizing: auto;
+    }
+    .sub { color: var(--muted); font-size: 13px; }
+    .live-dot {
+      display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+      background: var(--ok); margin-right: 7px; vertical-align: middle;
+      box-shadow: 0 0 8px rgba(16, 185, 129, 0.65);
+    }
+    .tabs {
+      display: inline-flex; width: fit-content; gap: 4px; padding: 4px;
+      background: var(--well); border: 1px solid var(--border); border-radius: 11px;
+    }
+    .tab {
+      padding: 7px 15px; border-radius: 8px; border: 1px solid transparent;
+      background: transparent; color: var(--muted); font-weight: 600; cursor: pointer; font-size: 13px;
+      transition: background-color 160ms ease, color 160ms ease, transform 140ms var(--ease-out), box-shadow 160ms ease;
+    }
+    .tab.active {
+      background: var(--accent); color: #fff;
+      box-shadow: 0 2px 8px rgba(41, 121, 255, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+    }
+    .tab:active { transform: scale(0.97); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; }
+    .card {
+      background: var(--surface);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px 20px;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 24px rgba(0, 0, 0, 0.24);
+    }
+    .kpi-label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; }
+    .kpi-val {
+      font-size: 28px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15;
+      margin-top: 6px; color: var(--text); font-variant-numeric: tabular-nums;
+    }
+    .controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    input[type="number"], input[type="text"] {
+      padding: 7px 10px; border-radius: 8px;
+      border: 1px solid var(--border); background: var(--well); color: var(--text); font-size: 13px;
+      transition: border-color 150ms ease, box-shadow 150ms ease;
+    }
+    input[type="number"] { width: 84px; font-variant-numeric: tabular-nums; }
+    input[type="number"]:focus-visible, input[type="text"]:focus-visible, button:focus-visible, .tab:focus-visible {
+      outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(41, 121, 255, 0.3);
+    }
+    button {
+      padding: 7px 13px; border-radius: 8px; border: 1px solid transparent;
+      background: var(--accent); color: #f5f8ff; font-weight: 600; cursor: pointer; font-size: 13px;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+      transition: transform 140ms var(--ease-out), background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+    }
+    button:active { transform: scale(0.97); }
+    button.sec { background: var(--well); border-color: var(--border); color: var(--text); box-shadow: none; }
+    button.warn { background: rgba(245, 158, 11, 0.18); color: var(--warn); border-color: rgba(245, 158, 11, 0.35); box-shadow: none; }
+    button.err { background: rgba(239, 68, 68, 0.18); color: var(--err); border-color: rgba(239, 68, 68, 0.35); box-shadow: none; }
+    button.ok { background: rgba(16, 185, 129, 0.18); color: var(--ok); border-color: rgba(16, 185, 129, 0.35); box-shadow: none; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 10px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    td { font-variant-numeric: tabular-nums; }
+    tbody tr { transition: background-color 140ms ease; }
+    tbody tr:last-child td { border-bottom: none; }
+    th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+    .badge.ok { background: rgba(16, 185, 129, 0.16); color: var(--ok); }
+    .badge.warn { background: rgba(245, 158, 11, 0.16); color: var(--warn); }
+    .badge.err { background: rgba(239, 68, 68, 0.16); color: var(--err); }
+    .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-variant-numeric: tabular-nums; }
+    .msg { font-size: 12px; color: var(--ok); }
+    .hidden { display: none !important; }
+    .token-box {
+      margin-top: 12px; padding: 12px 14px; border-radius: 10px;
+      background: var(--well); border: 1px solid var(--ok);
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      opacity: 1; transform: scale(1);
+      transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out);
+      @starting-style { opacity: 0; transform: scale(0.97); }
+    }
+    .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    .switch { position: relative; display: inline-block; width: 40px; height: 22px; flex-shrink: 0; }
+    .switch input { opacity: 0; width: 0; height: 0; position: absolute; }
+    .slider {
+      position: absolute; cursor: pointer; inset: 0;
+      background: rgba(148, 163, 184, 0.24); border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 999px;
+      transition: background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+    }
+    .slider::before {
+      content: ""; position: absolute; height: 16px; width: 16px; left: 2px; top: 2px;
+      background: #fff; border-radius: 50%; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+      transition: transform 220ms var(--ease-spring), width 160ms var(--ease-out);
+    }
+    .switch input:checked + .slider {
+      background: var(--accent); border-color: rgba(255, 255, 255, 0.22);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 0 12px rgba(41, 121, 255, 0.35);
+    }
+    .switch input:checked + .slider::before { transform: translateX(18px); }
+    .switch input:focus-visible + .slider { box-shadow: 0 0 0 3px rgba(41, 121, 255, 0.35); }
+    @media (hover: hover) and (pointer: fine) {
+      button:hover { background: var(--accent-hover); }
+      button.sec:hover { background: rgba(255, 255, 255, 0.06); border-color: var(--border-strong); }
+      button.warn:hover { background: rgba(245, 158, 11, 0.26); }
+      button.err:hover { background: rgba(239, 68, 68, 0.26); }
+      button.ok:hover { background: rgba(16, 185, 129, 0.26); }
+      .tab:not(.active):hover { color: var(--text); background: rgba(255, 255, 255, 0.04); }
+      tbody tr:hover { background: rgba(255, 255, 255, 0.025); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition-duration: 0.01ms !important; }
+      .token-box { transition: opacity 150ms ease !important; transform: none !important; }
+    }
+    @media (prefers-reduced-transparency: reduce) {
+      .card { background: var(--surface-solid); backdrop-filter: none; -webkit-backdrop-filter: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>PearLink Server — Internal Dashboard</h1>
+        <div class="sub"><span class="live-dot"></span>Local network only • Signaling, security &amp; opt-in transfer statistics</div>
+      </div>
+      <div class="controls">
+        <label class="sub" for="ret">Log retention (days):</label>
+        <input id="ret" type="number" min="1" max="365" value="7" />
+        <button onclick="saveSettings()">Save</button>
+        <span id="status" class="msg"></span>
+      </div>
+    </header>
+
+    <div class="tabs">
+      <button id="tab-btn-overview" class="tab active" onclick="showTab('overview')">Overview &amp; Logs</button>
+      <button id="tab-btn-users" class="tab hidden" onclick="showTab('users')">Users &amp; Tokens</button>
+    </div>
+
+    <div id="tab-overview" style="display:flex;flex-direction:column;gap:20px;">
+      <div class="grid">
+        <div class="card"><div class="kpi-label">Active Rooms</div><div class="kpi-val" id="k-rooms">0</div></div>
+        <div class="card"><div class="kpi-label">Transfers</div><div class="kpi-val" id="k-count">0</div></div>
+        <div class="card"><div class="kpi-label">Total Volume</div><div class="kpi-val" id="k-bytes">0 B</div></div>
+        <div class="card"><div class="kpi-label">Avg Speed</div><div class="kpi-val" id="k-speed">0 MB/s</div></div>
+        <div class="card"><div class="kpi-label">Banned IPs</div><div class="kpi-val" id="k-bans">0</div></div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <span class="kpi-label">Permanently Banned IPs (3+ failed attempts)</span>
+        </div>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>IP Address</th>
+                <th>Reason</th>
+                <th>Banned At (UTC)</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="ban-rows"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <span class="kpi-label">Recent Transfers</span>
+          <span class="sub" id="k-last">No transfers recorded yet</span>
+        </div>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Time (UTC)</th>
+                <th>User / IP</th>
+                <th>Role</th>
+                <th>Connection</th>
+                <th>Size</th>
+                <th>Avg Speed</th>
+                <th>Duration</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div id="tab-users" class="hidden" style="display:flex;flex-direction:column;gap:20px;">
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+          <div class="controls">
+            <input id="new-user-label" type="text" placeholder="Friend name (optional, e.g. Marco)" style="width:240px;" />
+            <button onclick="createUser()">+ Generate Friend Token</button>
+          </div>
+          <label class="controls sub" style="cursor:pointer;">
+            <span class="switch">
+              <input id="auto-suspend" type="checkbox" onchange="toggleAutoSuspend(this.checked)" />
+              <span class="slider"></span>
+            </span>
+            Auto-suspend token on multi-IP anomaly (2+ concurrent or 3+ in 24h)
+          </label>
+        </div>
+        <div id="new-token-box" class="token-box hidden">
+          <div>
+            <div class="sub">Copy this token now (it will never be shown again):</div>
+            <div id="new-token-val" class="mono" style="font-size:13px;word-break:break-all;margin-top:2px;"></div>
+          </div>
+          <button id="copy-tok-btn" class="ok" onclick="copyNewToken()">Copy Token</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <span class="kpi-label">Managed Users</span>
+          <span class="sub">Identity bound to Friend Token (resilient to home IP changes)</span>
+        </div>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Status &amp; Alerts</th>
+                <th>Last IP (24h IPs)</th>
+                <th>Sent / Received</th>
+                <th>Transfers / Avg</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="user-rows"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let currentTab = "overview";
+    let userMgmtEnabled = false;
+
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+    function fmtBytes(b) {
+      if (b >= 1073741824) return (b / 1073741824).toFixed(2) + " GB";
+      if (b >= 1048576) return (b / 1048576).toFixed(2) + " MB";
+      if (b >= 1024) return (b / 1024).toFixed(1) + " KB";
+      return b + " B";
+    }
+    function showTab(tab) {
+      currentTab = tab;
+      document.getElementById("tab-overview").classList.toggle("hidden", tab !== "overview");
+      document.getElementById("tab-users").classList.toggle("hidden", tab !== "users");
+      document.getElementById("tab-btn-overview").classList.toggle("active", tab === "overview");
+      document.getElementById("tab-btn-users").classList.toggle("active", tab === "users");
+      refresh();
+    }
+
+    async function refresh() {
+      try {
+        const [sRes, lRes, bRes] = await Promise.all([
+          fetch("/api/stats"),
+          fetch("/api/logs"),
+          fetch("/api/bans")
+        ]);
+        const s = await sRes.json();
+        const logs = await lRes.json();
+        const bans = await bRes.json();
+
+        userMgmtEnabled = !!s.user_management_enabled;
+        document.getElementById("tab-btn-users").classList.toggle("hidden", !userMgmtEnabled);
+
+        document.getElementById("k-rooms").textContent = s.active_rooms;
+        document.getElementById("k-count").textContent = s.transfers_total;
+        document.getElementById("k-bytes").textContent = fmtBytes(s.bytes_total);
+        document.getElementById("k-speed").textContent = s.avg_speed_mb_s.toFixed(2) + " MB/s";
+        document.getElementById("k-bans").textContent = s.banned_ips_count;
+        document.getElementById("k-last").textContent = s.last_transfer_at ? ("Last: " + s.last_transfer_at) : "No transfers recorded yet";
+        if (document.activeElement.id !== "ret") {
+          document.getElementById("ret").value = s.retention_days;
+        }
+        document.getElementById("auto-suspend").checked = !!s.auto_suspend_multi_ip;
+
+        document.getElementById("ban-rows").innerHTML = bans.map(b => `
+          <tr>
+            <td class="mono">${esc(b.ip)}</td>
+            <td>${esc(b.reason)}</td>
+            <td class="mono">${esc(b.banned_at_iso)}</td>
+            <td><button class="ok" onclick="unbanIp('${esc(b.ip)}')">Unblock</button></td>
+          </tr>
+        `).join("") || '<tr><td colspan="4" class="sub">No banned IPs.</td></tr>';
+
+        document.getElementById("rows").innerHTML = logs.map(e => `
+          <tr>
+            <td class="mono">${esc(e.ts_iso)}</td>
+            <td>${e.user_label ? `<strong>${esc(e.user_label)}</strong> <span class="mono sub">(${esc(e.client_ip)})</span>` : `<span class="mono">${esc(e.client_ip)}</span>`}</td>
+            <td>${esc(e.role || "-")}</td>
+            <td>${esc(e.conn_kind)}</td>
+            <td>${fmtBytes(e.bytes)}</td>
+            <td>${e.avg_mb_s.toFixed(2)} MB/s</td>
+            <td>${e.duration_secs.toFixed(1)} s</td>
+            <td><span class="badge ${e.ok ? 'ok' : 'err'}">${e.ok ? 'OK' : 'FAILED'}</span></td>
+          </tr>
+        `).join("") || '<tr><td colspan="8" class="sub">No entries in retention window.</td></tr>';
+
+        if (userMgmtEnabled && currentTab === "users") {
+          const uRes = await fetch("/api/users");
+          if (uRes.ok) {
+            const users = await uRes.json();
+            document.getElementById("user-rows").innerHTML = users.map(u => {
+              const stClass = u.status === "active" ? "ok" : (u.status === "suspended" ? "warn" : "err");
+              const alertHtml = u.anomaly_warning ? `<div class="badge warn" style="margin-top:4px;">⚠ ${esc(u.anomaly_warning)}</div>` : "";
+              const toggleBtn = u.status === "active"
+                ? `<button class="warn" onclick="setUserStatus('${esc(u.id)}','suspended')">Suspend</button>`
+                : `<button class="ok" onclick="setUserStatus('${esc(u.id)}','active')">Activate</button>`;
+              const banBtn = u.status !== "banned"
+                ? `<button class="err" onclick="setUserStatus('${esc(u.id)}','banned')">Ban</button>`
+                : "";
+              return `
+                <tr>
+                  <td>
+                    <strong>${esc(u.label)}</strong>
+                    <div class="mono sub">${esc(u.token_prefix)}…</div>
+                  </td>
+                  <td>
+                    <span class="badge ${stClass}">${esc(u.status.toUpperCase())}</span>
+                    ${alertHtml}
+                  </td>
+                  <td>
+                    <span class="mono">${esc(u.last_ip || "—")}</span>
+                    <div class="sub">${u.recent_ip_count} IP(s) / 24h • ${u.active_ip_count} active</div>
+                  </td>
+                  <td>↑ ${fmtBytes(u.bytes_sent)}<br/><span class="sub">↓ ${fmtBytes(u.bytes_received)}</span></td>
+                  <td>${u.transfers_count} • ${u.avg_speed_mb_s.toFixed(2)} MB/s</td>
+                  <td>
+                    <div class="actions">
+                      <button class="sec" onclick="renameUser('${esc(u.id)}','${esc(u.label)}')">Rename</button>
+                      ${toggleBtn}
+                      ${banBtn}
+                      <button class="sec" onclick="deleteUser('${esc(u.id)}')">Delete</button>
+                    </div>
+                  </td>
+                </tr>
+              `;
+            }).join("") || '<tr><td colspan="6" class="sub">No friend tokens created yet.</td></tr>';
+          }
+        }
+      } catch (e) {}
+    }
+
+    async function saveSettings() {
+      const days = parseInt(document.getElementById("ret").value, 10) || 7;
+      const res = await fetch("/api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ retention_days: days })
+      });
+      if (res.ok) {
+        document.getElementById("status").textContent = "Saved (" + days + "d)";
+        setTimeout(() => document.getElementById("status").textContent = "", 2500);
+        refresh();
+      }
+    }
+
+    async function toggleAutoSuspend(enabled) {
+      await fetch("/api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ auto_suspend_multi_ip: enabled })
+      });
+      refresh();
+    }
+
+    async function unbanIp(ip) {
+      await fetch("/api/bans/unban", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ip })
+      });
+      refresh();
+    }
+
+    async function createUser() {
+      const input = document.getElementById("new-user-label");
+      const res = await fetch("/api/users", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ label: input.value.trim() || null })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        input.value = "";
+        document.getElementById("new-token-val").textContent = data.token;
+        document.getElementById("new-token-box").classList.remove("hidden");
+        refresh();
+      }
+    }
+
+    async function copyNewToken() {
+      const tok = document.getElementById("new-token-val").textContent.trim();
+      const btn = document.getElementById("copy-tok-btn");
+      let ok = false;
+      if (navigator.clipboard && window.isSecureContext) {
+        try { await navigator.clipboard.writeText(tok); ok = true; } catch {}
+      }
+      if (!ok) {
+        const ta = document.createElement("textarea");
+        ta.value = tok;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        try { ok = document.execCommand("copy"); } catch {}
+        document.body.removeChild(ta);
+      }
+      if (btn) {
+        btn.textContent = ok ? "Copied!" : "Copy failed";
+        setTimeout(() => { btn.textContent = "Copy Token"; }, 1500);
+      }
+    }
+
+    async function renameUser(id, current) {
+      const next = prompt("Enter custom display name for this user:", current);
+      if (next && next.trim()) {
+        await fetch(`/api/users/${encodeURIComponent(id)}/rename`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ label: next.trim() })
+        });
+        refresh();
+      }
+    }
+
+    async function setUserStatus(id, status) {
+      await fetch(`/api/users/${encodeURIComponent(id)}/status`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status })
+      });
+      refresh();
+    }
+
+    async function deleteUser(id) {
+      if (!confirm("Revoke and delete this friend token?")) return;
+      await fetch(`/api/users/${encodeURIComponent(id)}`, { method: "DELETE" });
+      refresh();
+    }
+
+    refresh();
+    setInterval(refresh, 10000);
+  </script>
+</body>
+</html>

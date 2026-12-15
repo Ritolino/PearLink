@@ -23,6 +23,8 @@ Thumbs.db
 # Rust build & runtime data (do NOT ignore Cargo.lock)
 target/
 Data/
+data/
+.env
 *.part
 
 # Local AI coordination & reference docs

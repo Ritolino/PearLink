@@ -80,6 +80,29 @@ final class CoreBridge: @unchecked Sendable {
         }
     }
 
+    func testServer(url: String, token: String) {
+        guard let handle else { return }
+        url.withCString { uPtr in
+            token.withCString { tPtr in
+                pearlink_core_test_server(handle, uPtr, tPtr)
+            }
+        }
+    }
+
+    func startServerSend(filePath: String) {
+        guard let handle else { return }
+        filePath.withCString { fPtr in
+            pearlink_core_start_server_send(handle, fPtr)
+        }
+    }
+
+    func startServerReceive(shortCode: String) {
+        guard let handle else { return }
+        shortCode.withCString { cPtr in
+            pearlink_core_start_server_receive(handle, cPtr)
+        }
+    }
+
     func respondIncoming(accept: Bool) {
         guard let handle else { return }
         pearlink_core_respond_incoming(handle, accept)
@@ -109,5 +132,31 @@ final class CoreBridge: @unchecked Sendable {
         guard let handle, let raw = pearlink_core_export_diagnostics(handle) else { return "" }
         defer { pearlink_string_free(raw) }
         return String(cString: raw)
+    }
+
+    func listInterrupted() -> InterruptedTransfersPayload {
+        guard let handle, let raw = pearlink_core_list_interrupted_json(handle) else {
+            return InterruptedTransfersPayload(incoming: [], outgoing: [])
+        }
+        defer { pearlink_string_free(raw) }
+        let data = Data(bytes: raw, count: strlen(raw))
+        return (try? JSONDecoder().decode(InterruptedTransfersPayload.self, from: data))
+            ?? InterruptedTransfersPayload(incoming: [], outgoing: [])
+    }
+
+    @discardableResult
+    func deletePartial(finalPath: String) -> Bool {
+        guard let handle else { return false }
+        return finalPath.withCString { ptr in
+            pearlink_core_delete_partial(handle, ptr)
+        }
+    }
+
+    @discardableResult
+    func removeInterruptedSend(filePath: String) -> Bool {
+        guard let handle else { return false }
+        return filePath.withCString { ptr in
+            pearlink_core_remove_interrupted_send(handle, ptr)
+        }
     }
 }

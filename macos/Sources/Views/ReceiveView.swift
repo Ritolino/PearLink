@@ -170,6 +170,9 @@ struct ReceiveView: View {
 
             case .failed(let err):
                 FailedView(model: model, message: err)
+
+            case .waitingShortCode:
+                EmptyView()
             }
         }
     }

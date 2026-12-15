@@ -10,6 +10,14 @@ pub const DEFAULT_CHUNK_SIZE: usize = 256 * 1024; // 256 KiB
 pub const MIN_CHUNK_SIZE: usize = 16 * 1024;
 pub const MAX_CHUNK_SIZE: usize = 256 * 1024;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectionMode {
+    #[default]
+    Manual,
+    SelfHosted,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
     pub nickname: String,
@@ -19,6 +27,14 @@ pub struct AppConfig {
     pub chunk_size: usize,
     #[serde(default)]
     pub dark_mode: Option<bool>,
+    #[serde(default)]
+    pub connection_mode: ConnectionMode,
+    #[serde(default)]
+    pub server_url: String,
+    #[serde(default)]
+    pub server_token: String,
+    #[serde(default)]
+    pub auto_accept: bool,
 }
 
 impl AppConfig {
@@ -38,6 +54,10 @@ impl AppConfig {
             stun_servers: DEFAULT_STUN_SERVERS.iter().map(|s| (*s).to_string()).collect(),
             chunk_size: DEFAULT_CHUNK_SIZE,
             dark_mode: None,
+            connection_mode: ConnectionMode::Manual,
+            server_url: String::new(),
+            server_token: String::new(),
+            auto_accept: false,
         }
     }
 

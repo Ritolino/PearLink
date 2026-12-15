@@ -1,6 +1,10 @@
+[workspace]
+members = [".", "server"]
+default-members = ["."]
+
 [package]
 name = "pearlink"
-version = "1.0.0"
+version = "2.0.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 authors = ["Ritolino <230431388+Ritolino@users.noreply.github.com>"]
@@ -24,6 +28,7 @@ ffi = []
 arboard = { version = "3.7.0", optional = true }
 base64 = "0.23"
 eframe = { version = "0.38.0", default-features = false, features = ["glow", "default_fonts", "system_fonts", "accesskit", "clipboard"], optional = true }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 miniz_oxide = "0.9"
 quinn = "0.11.12"
 rcgen = "0.14"
@@ -35,6 +40,7 @@ sha2 = "0.11"
 socket2 = "0.6"
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "io-util", "sync", "time"] }
+tokio-tungstenite = { version = "0.26", default-features = false, features = ["connect", "handshake", "rustls-tls-webpki-roots"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

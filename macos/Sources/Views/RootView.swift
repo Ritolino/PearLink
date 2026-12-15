@@ -48,7 +48,9 @@ struct RootView: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .preferredColorScheme(model.preferredColorScheme)
+        .onAppear {
+            model.applyAppearance()
+        }
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
             handleFileDrop(providers: providers)
         }
@@ -109,7 +111,11 @@ struct RootView: View {
             Task { @MainActor in
                 model.resetSession()
                 model.selectFile(fileURL)
-                model.navigate(to: .send)
+                if model.config.connectionMode == .selfHosted {
+                    model.startServerSend()
+                } else {
+                    model.navigate(to: .send)
+                }
             }
         }
         return true
