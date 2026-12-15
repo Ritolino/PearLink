@@ -39,6 +39,20 @@ enum ThemeChoice: Int, CaseIterable, Identifiable, Sendable {
     }
 }
 
+enum ConnectionModeModel: String, Codable, CaseIterable, Identifiable, Sendable {
+    case manual = "manual"
+    case selfHosted = "self_hosted"
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .manual: "Direct 2-Code"
+        case .selfHosted: "Self-Hosted Server"
+        }
+    }
+}
+
 struct AppConfigModel: Codable, Equatable, Sendable {
     var nickname: String
     var downloadDir: String
@@ -46,6 +60,10 @@ struct AppConfigModel: Codable, Equatable, Sendable {
     var stunServers: [String]
     var chunkSize: Int
     var darkMode: Bool?
+    var connectionMode: ConnectionModeModel
+    var serverUrl: String
+    var serverToken: String
+    var autoAccept: Bool
 
     enum CodingKeys: String, CodingKey {
         case nickname
@@ -54,7 +72,56 @@ struct AppConfigModel: Codable, Equatable, Sendable {
         case stunServers = "stun_servers"
         case chunkSize = "chunk_size"
         case darkMode = "dark_mode"
+        case connectionMode = "connection_mode"
+        case serverUrl = "server_url"
+        case serverToken = "server_token"
+        case autoAccept = "auto_accept"
     }
+
+    init(
+        nickname: String,
+        downloadDir: String,
+        stunEnabled: Bool,
+        stunServers: [String],
+        chunkSize: Int,
+        darkMode: Bool?,
+        connectionMode: ConnectionModeModel = .manual,
+        serverUrl: String = "",
+        serverToken: String = "",
+        autoAccept: Bool = false
+    ) {
+        self.nickname = nickname
+        self.downloadDir = downloadDir
+        self.stunEnabled = stunEnabled
+        self.stunServers = stunServers
+        self.chunkSize = chunkSize
+        self.darkMode = darkMode
+        self.connectionMode = connectionMode
+        self.serverUrl = serverUrl
+        self.serverToken = serverToken
+        self.autoAccept = autoAccept
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.nickname = try c.decodeIfPresent(String.self, forKey: .nickname) ?? ""
+        self.downloadDir = try c.decodeIfPresent(String.self, forKey: .downloadDir) ?? ""
+        self.stunEnabled = try c.decodeIfPresent(Bool.self, forKey: .stunEnabled) ?? true
+        self.stunServers = try c.decodeIfPresent([String].self, forKey: .stunServers) ?? []
+        self.chunkSize = try c.decodeIfPresent(Int.self, forKey: .chunkSize) ?? (256 * 1024)
+        self.darkMode = try c.decodeIfPresent(Bool.self, forKey: .darkMode)
+        self.connectionMode = try c.decodeIfPresent(ConnectionModeModel.self, forKey: .connectionMode) ?? .manual
+        self.serverUrl = try c.decodeIfPresent(String.self, forKey: .serverUrl) ?? ""
+        self.serverToken = try c.decodeIfPresent(String.self, forKey: .serverToken) ?? ""
+        self.autoAccept = try c.decodeIfPresent(Bool.self, forKey: .autoAccept) ?? false
+    }
+}
+
+enum ServerTestState: Equatable, Sendable {
+    case idle
+    case testing
+    case ok(String)
+    case err(String)
 }
 
 struct ConfigEnvelope: Codable, Sendable {
@@ -105,6 +172,7 @@ enum TransferPhase: Equatable, Sendable {
     case idle
     case preparingCode
     case waitingPeerCode
+    case waitingShortCode(code: String, expiresAt: Date)
     case connecting
     case waitingAccept(IncomingOfferModel)
     case transferring(ActiveTransferState)
@@ -114,6 +182,8 @@ enum TransferPhase: Equatable, Sendable {
 
 enum CoreEvent: Decodable, Sendable {
     case offerReady(code: String)
+    case shortCodeReady(code: String, ttlSecs: UInt64)
+    case serverTestResult(ok: Bool, message: String)
     case answerCodeReady(code: String)
     case incomingAcceptPrompt(IncomingOfferModel)
     case transferStarted(
@@ -125,12 +195,15 @@ enum CoreEvent: Decodable, Sendable {
         isSender: Bool
     )
     case progress(done: UInt64, total: UInt64)
+    case remotePaused(paused: Bool)
     case finished(summary: TransferSummaryModel, isSender: Bool)
     case error(message: String)
 
     enum CodingKeys: String, CodingKey {
         case type
         case code
+        case ttlSecs = "ttl_secs"
+        case ok
         case sanitizedName = "sanitized_name"
         case size
         case peerNickname = "peer_nickname"
@@ -142,6 +215,7 @@ enum CoreEvent: Decodable, Sendable {
         case total
         case isSender = "is_sender"
         case done
+        case paused
         case bytesTransferred = "bytes_transferred"
         case bytesSentThisSession = "bytes_sent_this_session"
         case resumedFrom = "resumed_from"
@@ -158,6 +232,16 @@ enum CoreEvent: Decodable, Sendable {
         switch type {
         case "OfferReady":
             self = .offerReady(code: try c.decode(String.self, forKey: .code))
+        case "ShortCodeReady":
+            self = .shortCodeReady(
+                code: try c.decode(String.self, forKey: .code),
+                ttlSecs: try c.decode(UInt64.self, forKey: .ttlSecs)
+            )
+        case "ServerTestResult":
+            self = .serverTestResult(
+                ok: try c.decode(Bool.self, forKey: .ok),
+                message: try c.decode(String.self, forKey: .message)
+            )
         case "AnswerCodeReady":
             self = .answerCodeReady(code: try c.decode(String.self, forKey: .code))
         case "IncomingAcceptPrompt":
@@ -185,6 +269,8 @@ enum CoreEvent: Decodable, Sendable {
                 done: try c.decode(UInt64.self, forKey: .done),
                 total: try c.decode(UInt64.self, forKey: .total)
             )
+        case "RemotePaused":
+            self = .remotePaused(paused: try c.decode(Bool.self, forKey: .paused))
         case "Finished":
             self = .finished(
                 summary: TransferSummaryModel(
@@ -216,6 +302,75 @@ enum UpdateCheckState: Equatable, Sendable {
     case upToDate(String)
     case available(version: String, url: String)
     case message(String)
+}
+
+struct PendingIncomingItem: Codable, Equatable, Sendable, Identifiable {
+    let finalPath: String
+    let sanitizedName: String
+    let downloadedBytes: UInt64
+    let totalSize: UInt64
+    let modifiedUnix: UInt64
+
+    var id: String { "in:\(finalPath)" }
+
+    enum CodingKeys: String, CodingKey {
+        case finalPath = "final_path"
+        case sanitizedName = "sanitized_name"
+        case downloadedBytes = "downloaded_bytes"
+        case totalSize = "total_size"
+        case modifiedUnix = "modified_unix"
+    }
+}
+
+struct InterruptedSendItem: Codable, Equatable, Sendable, Identifiable {
+    let filePath: String
+    let fileName: String
+    let totalSize: UInt64
+    let sentBytes: UInt64
+    let updatedUnix: UInt64
+
+    var id: String { "out:\(filePath)" }
+
+    enum CodingKeys: String, CodingKey {
+        case filePath = "file_path"
+        case fileName = "file_name"
+        case totalSize = "total_size"
+        case sentBytes = "sent_bytes"
+        case updatedUnix = "updated_unix"
+    }
+}
+
+enum InterruptedEntry: Equatable, Sendable, Identifiable {
+    case incoming(PendingIncomingItem)
+    case outgoing(InterruptedSendItem)
+
+    var id: String {
+        switch self {
+        case .incoming(let item): item.id
+        case .outgoing(let item): item.id
+        }
+    }
+
+    var timestamp: UInt64 {
+        switch self {
+        case .incoming(let item): item.modifiedUnix
+        case .outgoing(let item): item.updatedUnix
+        }
+    }
+}
+
+struct InterruptedTransfersPayload: Codable, Equatable, Sendable {
+    let incoming: [PendingIncomingItem]
+    let outgoing: [InterruptedSendItem]
+
+    var isEmpty: Bool {
+        incoming.isEmpty && outgoing.isEmpty
+    }
+
+    func recentCombined(limit: Int = 3) -> [InterruptedEntry] {
+        let all = incoming.map(InterruptedEntry.incoming) + outgoing.map(InterruptedEntry.outgoing)
+        return Array(all.sorted { $0.timestamp > $1.timestamp }.prefix(limit))
+    }
 }
 
 enum Formatters {

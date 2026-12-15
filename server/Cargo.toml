@@ -1,0 +1,16 @@
+[package]
+name = "pearlink-server"
+version = "2.0.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+authors = ["Ritolino <230431388+Ritolino@users.noreply.github.com>"]
+description = "Lightweight, zero-persistence rendezvous signaling server for PearLink P2P file transfers"
+
+[dependencies]
+axum = { version = "0.8", features = ["ws"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+getrandom = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal"] }

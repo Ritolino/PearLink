@@ -17,10 +17,15 @@ final class AppModel {
     var offerCodeDisplay: String = ""
     var answerCodeDisplay: String = ""
     var remoteCodeInput: String = ""
+    var shortCodeInput: String = ""
     var isPaused: Bool = false
+    var isRemotePaused: Bool = false
     var isDropTargeted: Bool = false
     var toastMessage: String?
     var updateState: UpdateCheckState = .idle
+    var serverTestState: ServerTestState = .idle
+    var interrupted: InterruptedTransfersPayload = InterruptedTransfersPayload(incoming: [], outgoing: [])
+    var failedPartialPath: String? = nil
 
     private var bridge: CoreBridge?
     private var toastTask: Task<Void, Never>?
@@ -31,14 +36,6 @@ final class AppModel {
 
     var themeChoice: ThemeChoice {
         ThemeChoice.from(darkMode: config.darkMode)
-    }
-
-    var preferredColorScheme: ColorScheme? {
-        switch config.darkMode {
-        case nil: nil
-        case false: .light
-        case true: .dark
-        }
     }
 
     init() {
@@ -65,16 +62,57 @@ final class AppModel {
         }
         self.stunServersText = self.config.stunServers.joined(separator: ", ")
         applyAppearance()
+        refreshInterrupted()
+    }
+
+    func refreshInterrupted() {
+        interrupted = bridge?.listInterrupted() ?? InterruptedTransfersPayload(incoming: [], outgoing: [])
+    }
+
+    func deletePartial(finalPath: String) {
+        if bridge?.deletePartial(finalPath: finalPath) == true {
+            if failedPartialPath == finalPath {
+                failedPartialPath = nil
+            }
+            refreshInterrupted()
+            showToast("Partial file deleted.")
+        } else {
+            showToast("Failed to delete partial file.")
+        }
+    }
+
+    func removeInterruptedSend(filePath: String) {
+        if bridge?.removeInterruptedSend(filePath: filePath) == true {
+            refreshInterrupted()
+            showToast("Removed from list.")
+        }
+    }
+
+    func resumeInterruptedSend(_ item: InterruptedSendItem) {
+        let url = URL(fileURLWithPath: item.filePath)
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            showToast("Original file not found.")
+            return
+        }
+        resetSession()
+        selectFile(url)
+        if config.connectionMode == .selfHosted {
+            startServerSend()
+        } else {
+            navigate(to: .send)
+            startGenerateOffer()
+        }
     }
 
     func applyAppearance() {
-        switch config.darkMode {
-        case nil:
-            NSApp?.appearance = nil
-        case false:
-            NSApp?.appearance = NSAppearance(named: .aqua)
-        case true:
-            NSApp?.appearance = NSAppearance(named: .darkAqua)
+        let appearance: NSAppearance? = switch config.darkMode {
+        case nil: nil
+        case false: NSAppearance(named: .aqua)
+        case true: NSAppearance(named: .darkAqua)
+        }
+        NSApp?.appearance = appearance
+        for window in NSApp?.windows ?? [] {
+            window.appearance = appearance
         }
     }
 
@@ -113,11 +151,12 @@ final class AppModel {
 
     func navigateHome() {
         let busy: Bool = switch phase {
-        case .transferring, .connecting: true
+        case .transferring: true
         default: false
         }
         if !busy {
             resetSession()
+            refreshInterrupted()
         }
         withAnimation(PeraTheme.spring) {
             screen = .home
@@ -135,7 +174,10 @@ final class AppModel {
         offerCodeDisplay = ""
         answerCodeDisplay = ""
         remoteCodeInput = ""
+        shortCodeInput = ""
         isPaused = false
+        isRemotePaused = false
+        failedPartialPath = nil
         withAnimation(PeraTheme.spring) {
             phase = .idle
         }
@@ -159,7 +201,11 @@ final class AppModel {
         if panel.runModal() == .OK, let url = panel.url {
             resetSession()
             selectFile(url)
-            navigate(to: .send)
+            if config.connectionMode == .selfHosted {
+                startServerSend()
+            } else {
+                navigate(to: .send)
+            }
         }
     }
 
@@ -190,6 +236,7 @@ final class AppModel {
         if panel.runModal() == .OK, let url = panel.url {
             config.downloadDir = url.path
             saveConfig()
+            refreshInterrupted()
             showToast("Downloads folder updated.")
         }
     }
@@ -222,6 +269,33 @@ final class AppModel {
             phase = .preparingCode
         }
         bridge?.startReceive(offerCode: offer)
+    }
+
+    func testServerConnection() {
+        guard serverTestState != .testing else { return }
+        serverTestState = .testing
+        bridge?.testServer(url: config.serverUrl, token: config.serverToken)
+    }
+
+    func startServerSend() {
+        guard let fileURL = selectedFileURL else { return }
+        resetSession()
+        withAnimation(PeraTheme.spring) {
+            phase = .preparingCode
+            screen = .send
+        }
+        bridge?.startServerSend(filePath: fileURL.path)
+    }
+
+    func startServerReceive() {
+        let code = shortCodeInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !code.isEmpty else { return }
+        resetSession()
+        withAnimation(PeraTheme.spring) {
+            phase = .connecting
+            screen = .receive
+        }
+        bridge?.startServerReceive(shortCode: code)
     }
 
     func respondIncoming(accept: Bool) {
@@ -308,6 +382,20 @@ final class AppModel {
                 phase = .waitingPeerCode
             }
 
+        case .shortCodeReady(let code, let ttlSecs):
+            copyToClipboard(code, toast: "6-digit code copied to clipboard.")
+            withAnimation(PeraTheme.spring) {
+                phase = .waitingShortCode(
+                    code: code,
+                    expiresAt: Date().addingTimeInterval(TimeInterval(ttlSecs))
+                )
+            }
+
+        case .serverTestResult(let ok, let message):
+            withAnimation(PeraTheme.spring) {
+                serverTestState = ok ? .ok(message) : .err(message)
+            }
+
         case .answerCodeReady(let code):
             answerCodeDisplay = code
             copyToClipboard(code, toast: "Response code copied to clipboard.")
@@ -322,6 +410,11 @@ final class AppModel {
 
         case .transferStarted(let fileName, let peerNick, let sasCode, let connKind, let total, let isSender):
             isPaused = false
+            isRemotePaused = false
+            offerCodeDisplay = ""
+            answerCodeDisplay = ""
+            remoteCodeInput = ""
+            shortCodeInput = ""
             withAnimation(PeraTheme.spring) {
                 phase = .transferring(
                     ActiveTransferState(
@@ -356,7 +449,7 @@ final class AppModel {
                     return
                 }
             }
-            if isPaused {
+            if isPaused || isRemotePaused {
                 state.lastSampleAt = now
                 state.lastSampleBytes = done
             } else {
@@ -376,14 +469,41 @@ final class AppModel {
             }
             phase = .transferring(state)
 
+        case .remotePaused(let paused):
+            isRemotePaused = paused
+            if !paused, case .transferring(var state) = phase {
+                state.lastSampleAt = Date()
+                state.lastSampleBytes = state.done
+                phase = .transferring(state)
+            }
+
         case .finished(let summary, let isSender):
             isPaused = false
+            isRemotePaused = false
+            failedPartialPath = nil
+            offerCodeDisplay = ""
+            answerCodeDisplay = ""
+            remoteCodeInput = ""
+            shortCodeInput = ""
+            refreshInterrupted()
             withAnimation(PeraTheme.spring) {
                 phase = .completed(summary: summary, isSender: isSender)
             }
 
         case .error(let message):
             isPaused = false
+            isRemotePaused = false
+            let activeReceiveName: String? = if case .transferring(let st) = phase, !st.isSender {
+                st.fileName
+            } else {
+                nil
+            }
+            refreshInterrupted()
+            if let name = activeReceiveName {
+                failedPartialPath = interrupted.incoming.first(where: { $0.sanitizedName == name })?.finalPath
+            } else {
+                failedPartialPath = nil
+            }
             withAnimation(PeraTheme.spring) {
                 phase = .failed(message)
             }

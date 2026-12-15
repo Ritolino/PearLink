@@ -15,9 +15,9 @@ struct PearLinkMacApp: App {
     var body: some Scene {
         Window("PearLink", id: "main") {
             RootView(model: model)
-                .frame(minWidth: 560, idealWidth: 560, minHeight: 720, idealHeight: 720)
+                .frame(minWidth: 560, idealWidth: 560, minHeight: 720, idealHeight: 860)
         }
-        .defaultSize(width: 560, height: 720)
+        .defaultSize(width: 560, height: 860)
         .windowStyle(.hiddenTitleBar)
         .commands {
             CommandGroup(replacing: .appSettings) {

@@ -1,7 +1,12 @@
 use super::updater::{UpdateCheckState, GITHUB_REPO_URL};
-use super::{apply_theme, copy_clipboard, read_clipboard, PearLinkApp, Screen, TransferPhase};
+use super::{
+    apply_theme, copy_clipboard, read_clipboard, PearLinkApp, Screen, ServerTestState,
+    TransferPhase,
+};
+use crate::config::ConnectionMode;
 use eframe::egui;
 use std::path::Path;
+use std::time::Duration;
 
 const SUCCESS: egui::Color32 = egui::Color32::from_rgb(16, 185, 129);
 const WARNING: egui::Color32 = egui::Color32::from_rgb(245, 158, 11);
@@ -92,52 +97,55 @@ impl PearLinkApp {
     }
 
     fn render_header(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            ui.image((self.logo_tex.id(), egui::vec2(38.0, 38.0)));
-            ui.add_space(6.0);
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 1.0;
-                ui.heading(egui::RichText::new("PearLink").strong());
-                ui.label(
-                    egui::RichText::new(format!(
-                        "Version {} • Direct P2P",
-                        env!("CARGO_PKG_VERSION")
-                    ))
-                    .weak()
-                    .small(),
-                );
-            });
+        ui.allocate_ui_with_layout(
+            egui::vec2(ui.available_width(), 42.0),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                ui.image((self.logo_tex.id(), egui::vec2(36.0, 36.0)));
+                ui.add_space(6.0);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 1.0;
+                    ui.label(egui::RichText::new("PearLink").size(20.0).strong());
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "Version {} • Direct P2P",
+                            env!("CARGO_PKG_VERSION")
+                        ))
+                        .weak()
+                        .small(),
+                    );
+                });
 
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let on_home = self.screen == Screen::Home;
-                let btn_label = if on_home { "⚙ Settings" } else { "← Home" };
-                let pill = egui::Button::new(btn_label)
-                    .fill(ui.visuals().widgets.inactive.bg_fill)
-                    .corner_radius(8.0)
-                    .min_size(egui::vec2(0.0, 32.0));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let on_home = self.screen == Screen::Home;
+                    let btn_label = if on_home { "⚙ Settings" } else { "← Home" };
+                    let pill = egui::Button::new(btn_label)
+                        .fill(ui.visuals().widgets.inactive.bg_fill)
+                        .corner_radius(8.0)
+                        .min_size(egui::vec2(0.0, 32.0));
 
-                if ui.add(pill).clicked() {
-                    if on_home {
-                        self.screen = Screen::Settings;
-                    } else {
-                        let busy = matches!(
-                            self.phase,
-                            TransferPhase::Transferring { .. } | TransferPhase::Connecting
-                        );
-                        if !busy {
-                            self.reset_session();
+                    if ui.add(pill).clicked() {
+                        if on_home {
+                            self.screen = Screen::Settings;
+                        } else {
+                            let busy = matches!(self.phase, TransferPhase::Transferring { .. });
+                            if !busy {
+                                self.reset_session();
+                                self.refresh_interrupted();
+                            }
+                            self.screen = Screen::Home;
                         }
-                        self.screen = Screen::Home;
                     }
-                }
-            });
-        });
+                });
+            },
+        );
         ui.add_space(4.0);
         ui.separator();
     }
 
     fn render_home(&mut self, ui: &mut egui::Ui) {
         ui.add_space(6.0);
+        let is_server = self.cfg.connection_mode == ConnectionMode::SelfHosted;
 
         let send_btn = egui::Button::new(
             egui::RichText::new("📤   Send a file")
@@ -153,23 +161,66 @@ impl PearLinkApp {
             .add_sized(egui::vec2(ui.available_width(), 64.0), send_btn)
             .clicked()
         {
-            self.reset_session();
-            self.screen = Screen::Send;
+            if is_server {
+                if let Some(path) = rfd::FileDialog::new().pick_file() {
+                    self.reset_session();
+                    self.selected_file = Some(path);
+                    self.start_server_send(ui.ctx());
+                }
+            } else {
+                self.reset_session();
+                self.screen = Screen::Send;
+            }
         }
 
         ui.add_space(10.0);
 
-        let recv_btn = egui::Button::new(
-            egui::RichText::new("📥   Receive a file").size(17.0).strong(),
-        )
-        .corner_radius(12.0);
+        if is_server {
+            card_frame(ui).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                section_label(ui, "RECEIVE WITH 6-DIGIT CODE");
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    let resp = ui.add_sized(
+                        egui::vec2((ui.available_width() - 122.0).max(140.0), 36.0),
+                        egui::TextEdit::singleline(&mut self.short_code_input)
+                            .font(egui::FontId::monospace(16.0))
+                            .vertical_align(egui::Align::Center)
+                            .margin(egui::Margin::symmetric(10, 6))
+                            .hint_text("482-915"),
+                    );
+                    let enter = resp.has_focus()
+                        && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    let ready = self
+                        .short_code_input
+                        .chars()
+                        .filter(|c| c.is_ascii_digit())
+                        .count()
+                        == 6;
+                    let recv_btn = ui.add_enabled_ui(ready, |ui| {
+                        ui.add_sized(
+                            egui::vec2(114.0, 36.0),
+                            egui::Button::new(egui::RichText::new("📥  Receive").strong()),
+                        )
+                    });
+                    if recv_btn.inner.clicked() || (ready && enter) {
+                        self.start_server_receive(ui.ctx());
+                    }
+                });
+            });
+        } else {
+            let recv_btn = egui::Button::new(
+                egui::RichText::new("📥   Receive a file").size(17.0).strong(),
+            )
+            .corner_radius(12.0);
 
-        if ui
-            .add_sized(egui::vec2(ui.available_width(), 64.0), recv_btn)
-            .clicked()
-        {
-            self.reset_session();
-            self.screen = Screen::Receive;
+            if ui
+                .add_sized(egui::vec2(ui.available_width(), 64.0), recv_btn)
+                .clicked()
+            {
+                self.reset_session();
+                self.screen = Screen::Receive;
+            }
         }
 
         ui.add_space(18.0);
@@ -221,17 +272,31 @@ impl PearLinkApp {
             if let Some(path) = rfd::FileDialog::new().pick_file() {
                 self.reset_session();
                 self.selected_file = Some(path);
-                self.screen = Screen::Send;
+                if is_server {
+                    self.start_server_send(ui.ctx());
+                } else {
+                    self.screen = Screen::Send;
+                }
             }
         }
 
         ui.add_space(18.0);
 
+        if !self.interrupted.incoming.is_empty() || !self.interrupted.outgoing.is_empty() {
+            self.render_interrupted_card(ui);
+            ui.add_space(12.0);
+        }
+
         card_frame(ui).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
+                let badge = if is_server {
+                    "🔒 Direct P2P • Self-Hosted Signaling"
+                } else {
+                    "🔒 100% Direct P2P • Zero servers"
+                };
                 ui.label(
-                    egui::RichText::new("🔒 100% Direct P2P • Zero servers")
+                    egui::RichText::new(badge)
                         .small()
                         .color(SUCCESS),
                 );
@@ -260,7 +325,10 @@ impl PearLinkApp {
         ui.add_space(8.0);
 
         match &self.phase {
-            TransferPhase::Idle | TransferPhase::PreparingCode | TransferPhase::WaitingPeerCode => {
+            TransferPhase::Idle
+            | TransferPhase::PreparingCode
+            | TransferPhase::WaitingPeerCode
+            | TransferPhase::WaitingShortCode { .. } => {
                 section_label(ui, "FILE TO SEND");
                 ui.add_space(4.0);
                 card_frame(ui).show(ui, |ui| {
@@ -294,9 +362,54 @@ impl PearLinkApp {
 
                 if matches!(self.phase, TransferPhase::Idle) {
                     let can_start = self.selected_file.is_some();
-                    if primary_button(ui, can_start, "1. Create connection code").clicked() {
+                    if self.cfg.connection_mode == ConnectionMode::SelfHosted {
+                        if primary_button(ui, can_start, "Generate 6-digit code").clicked() {
+                            self.start_server_send(ui.ctx());
+                        }
+                    } else if primary_button(ui, can_start, "1. Create connection code").clicked() {
                         self.start_generate_offer(ui.ctx());
                     }
+                } else if let TransferPhase::WaitingShortCode { code, expires_at } = &self.phase {
+                    let code = code.clone();
+                    let rem = expires_at
+                        .saturating_duration_since(std::time::Instant::now())
+                        .as_secs();
+                    ui.ctx().request_repaint_after(Duration::from_secs(1));
+                    card_frame(ui).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        section_label(ui, "SHARE THIS 6-DIGIT CODE WITH THE RECEIVER");
+                        ui.add_space(8.0);
+                        ui.vertical_centered(|ui| {
+                            ui.label(
+                                egui::RichText::new(&code)
+                                    .monospace()
+                                    .size(30.0)
+                                    .strong()
+                                    .color(accent_color(ui)),
+                            );
+                        });
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            if ui.button("📋 Copy code").clicked() {
+                                copy_clipboard(&code);
+                                self.toast("6-digit code copied to clipboard.");
+                            }
+                            ui.spinner();
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "Waiting for receiver • Expires in {}m {:02}s",
+                                    rem / 60,
+                                    rem % 60
+                                ))
+                                .small()
+                                .weak(),
+                            );
+                        });
+                        ui.add_space(8.0);
+                        if ui.button("✕ Cancel").clicked() {
+                            self.reset_session();
+                        }
+                    });
                 } else if matches!(self.phase, TransferPhase::PreparingCode) {
                     card_frame(ui).show(ui, |ui| {
                         ui.set_width(ui.available_width());
@@ -505,6 +618,7 @@ impl PearLinkApp {
                 let msg = err.clone();
                 self.render_failed(ui, &msg);
             }
+            TransferPhase::WaitingShortCode { .. } => {}
         }
     }
 
@@ -537,6 +651,8 @@ impl PearLinkApp {
         let waiting_confirm = *is_sender && !*baseline_initialized;
         let is_sender = *is_sender;
         let paused = self.control.as_ref().is_some_and(|c| c.is_paused());
+        let remote_paused = self.control.as_ref().is_some_and(|c| c.is_remote_paused());
+        let any_paused = paused || remote_paused;
 
         let frac = if total > 0 {
             (done as f32 / total as f32).clamp(0.0, 1.0)
@@ -546,21 +662,66 @@ impl PearLinkApp {
 
         card_frame(ui).show(ui, |ui| {
             ui.set_width(ui.available_width());
-            let dir_label = if waiting_confirm {
-                "Waiting for receiver confirmation"
-            } else if paused {
-                "Paused"
-            } else if is_sender {
-                "Sending"
+            let peer_display = if peer_nick.trim().is_empty() {
+                "Anonymous"
             } else {
-                "Receiving"
+                peer_nick.trim()
             };
-            ui.label(egui::RichText::new(dir_label).strong().size(17.0));
-            ui.add_space(4.0);
-            ui.label(egui::RichText::new(&file_name).strong());
-            if !peer_nick.trim().is_empty() {
-                ui.label(format!("Peer: {peer_nick}"));
-            }
+            let dir_label = if waiting_confirm {
+                format!("Waiting for {peer_display}")
+            } else if any_paused {
+                if is_sender {
+                    format!("Paused  →  {peer_display}")
+                } else {
+                    format!("Paused  ←  {peer_display}")
+                }
+            } else if is_sender {
+                format!("Sending  →  {peer_display}")
+            } else {
+                format!("Receiving  ←  {peer_display}")
+            };
+            let status_color = if any_paused { WARNING } else { accent_color(ui) };
+
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        ui.label(egui::RichText::new("●").size(10.0).color(status_color));
+                        ui.label(egui::RichText::new(dir_label).strong().size(16.5));
+                    });
+                    ui.label(egui::RichText::new(&file_name).strong().size(14.0));
+                });
+
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if waiting_confirm {
+                        egui::Frame::NONE
+                            .fill(egui::Color32::from_rgba_unmultiplied(16, 185, 129, 24))
+                            .stroke(egui::Stroke::new(
+                                1.0,
+                                egui::Color32::from_rgba_unmultiplied(16, 185, 129, 90),
+                            ))
+                            .corner_radius(8.0)
+                            .inner_margin(egui::Margin::symmetric(10, 5))
+                            .show(ui, |ui| {
+                                ui.label(
+                                    egui::RichText::new(format!("SAS: {sas_code}"))
+                                        .strong()
+                                        .color(SUCCESS),
+                                );
+                            });
+                    } else {
+                        ui.label(
+                            egui::RichText::new(format!("{:.0}%", frac * 100.0))
+                                .size(22.0)
+                                .strong()
+                                .color(status_color),
+                        );
+                    }
+                });
+            });
+
+            ui.add_space(6.0);
 
             if waiting_confirm {
                 ui.label(
@@ -568,30 +729,30 @@ impl PearLinkApp {
                         .small()
                         .weak(),
                 );
-                ui.label(
-                    egui::RichText::new(format!("Verification code (SAS): {sas_code}"))
-                        .strong()
-                        .color(SUCCESS),
-                );
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label("Waiting for the receiver to accept the transfer...");
-                });
-                ui.add_space(12.0);
-                if let Some(ctrl) = &self.control {
-                    ui.scope(|ui| {
-                        let vis = &mut ui.visuals_mut().widgets.hovered;
-                        vis.bg_fill = DANGER;
-                        vis.weak_bg_fill = DANGER;
-                        vis.bg_stroke = egui::Stroke::new(1.0, DANGER);
-                        vis.fg_stroke = egui::Stroke::new(1.0, egui::Color32::WHITE);
+                    ui.label("Waiting for the receiver to accept...");
 
-                        if ui.button("✕  Cancel").clicked() {
-                            ctrl.cancel();
-                        }
-                    });
-                }
+                    if let Some(ctrl) = &self.control {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.scope(|ui| {
+                                let vis = &mut ui.visuals_mut().widgets.hovered;
+                                vis.bg_fill = DANGER;
+                                vis.weak_bg_fill = DANGER;
+                                vis.bg_stroke = egui::Stroke::new(1.0, DANGER);
+                                vis.fg_stroke = egui::Stroke::new(1.0, egui::Color32::WHITE);
+
+                                let cancel_btn = egui::Button::new("✕  Cancel")
+                                    .corner_radius(8.0)
+                                    .min_size(egui::vec2(0.0, 32.0));
+                                if ui.add(cancel_btn).clicked() {
+                                    ctrl.cancel();
+                                }
+                            });
+                        });
+                    }
+                });
                 return;
             }
 
@@ -602,72 +763,89 @@ impl PearLinkApp {
             );
             ui.add_space(10.0);
 
+            ui.add(
+                egui::ProgressBar::new(frac)
+                    .desired_height(10.0)
+                    .fill(status_color)
+                    .animate(false),
+            );
+            ui.add_space(10.0);
+
             ui.horizontal(|ui| {
-                ui.add_sized(
-                    egui::vec2(44.0, 18.0),
-                    egui::Label::new(
-                        egui::RichText::new(format!("{:.0}%", frac * 100.0)).strong(),
-                    )
-                    .selectable(false),
-                );
-                ui.add(
-                    egui::ProgressBar::new(frac)
-                        .desired_height(10.0)
-                        .fill(accent_color(ui))
-                        .animate(false),
-                );
-            });
-            ui.add_space(6.0);
-            if paused {
-                ui.label(format!(
-                    "{} / {}  •  Paused",
-                    format_bytes(done),
-                    format_bytes(total)
-                ));
-            } else {
-                ui.label(format!(
-                    "{} / {}  •  {:.2} MB/s  •  ETA {}",
-                    format_bytes(done),
-                    format_bytes(total),
-                    speed_mb,
-                    format_eta(eta_secs)
-                ));
-            }
-            ui.add_space(12.0);
-
-            if let Some(ctrl) = &self.control {
-                ui.horizontal(|ui| {
-                    // Pause / Resume button with yellow/amber hover & clean monochrome icon
-                    ui.scope(|ui| {
-                        let vis = &mut ui.visuals_mut().widgets.hovered;
-                        vis.bg_fill = WARNING;
-                        vis.weak_bg_fill = WARNING;
-                        vis.bg_stroke = egui::Stroke::new(1.0, WARNING);
-                        vis.fg_stroke = egui::Stroke::new(1.0, egui::Color32::WHITE);
-
-                        if paused {
-                            if ui.button("▸  Resume").clicked() {
-                                ctrl.resume();
-                            }
-                        } else if ui.button("||  Pause").clicked() {
-                            ctrl.pause();
-                        }
-                    });
-
-                    // Cancel button with red hover
-                    ui.scope(|ui| {
-                        let vis = &mut ui.visuals_mut().widgets.hovered;
-                        vis.bg_fill = DANGER;
-                        vis.weak_bg_fill = DANGER;
-                        vis.bg_stroke = egui::Stroke::new(1.0, DANGER);
-                        vis.fg_stroke = egui::Stroke::new(1.0, egui::Color32::WHITE);
-
-                        if ui.button("✕  Cancel").clicked() {
-                            ctrl.cancel();
-                        }
-                    });
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    if paused {
+                        ui.label(egui::RichText::new("Paused").strong().color(WARNING));
+                    } else if remote_paused {
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "Paused by {peer_display} (only they can resume)"
+                            ))
+                            .strong()
+                            .color(WARNING),
+                        );
+                    } else {
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "{:.2} MB/s  •  ETA {}",
+                                speed_mb,
+                                format_eta(eta_secs)
+                            ))
+                            .strong(),
+                        );
+                    }
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "{} / {}",
+                            format_bytes(done),
+                            format_bytes(total)
+                        ))
+                        .small()
+                        .weak(),
+                    );
                 });
-            }
+
+                if let Some(ctrl) = &self.control {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        // Cancel button on the far right (red hover)
+                        ui.scope(|ui| {
+                            let vis = &mut ui.visuals_mut().widgets.hovered;
+                            vis.bg_fill = DANGER;
+                            vis.weak_bg_fill = DANGER;
+                            vis.bg_stroke = egui::Stroke::new(1.0, DANGER);
+                            vis.fg_stroke = egui::Stroke::new(1.0, egui::Color32::WHITE);
+
+                            let cancel_btn = egui::Button::new("✕  Cancel")
+                                .corner_radius(8.0)
+                                .min_size(egui::vec2(0.0, 32.0));
+                            if ui.add(cancel_btn).clicked() {
+                                ctrl.cancel();
+                            }
+                        });
+
+                        // Pause / Resume button next to Cancel (amber hover)
+                        ui.scope(|ui| {
+                            let vis = &mut ui.visuals_mut().widgets.hovered;
+                            vis.bg_fill = WARNING;
+                            vis.weak_bg_fill = WARNING;
+                            vis.bg_stroke = egui::Stroke::new(1.0, WARNING);
+                            vis.fg_stroke = egui::Stroke::new(1.0, egui::Color32::WHITE);
+
+                            let label = if paused { "▸  Resume" } else { "||  Pause" };
+                            let pause_btn = egui::Button::new(label)
+                                .corner_radius(8.0)
+                                .min_size(egui::vec2(0.0, 32.0));
+                            if ui.add_enabled(!remote_paused || paused, pause_btn).clicked() {
+                                if paused {
+                                    ctrl.resume();
+                                } else {
+                                    ctrl.pause();
+                                }
+                            }
+                        });
+                    });
+                }
+            });
         });
     }
 
@@ -737,10 +915,150 @@ impl PearLinkApp {
             ui.add_space(4.0);
             ui.label(err);
             ui.add_space(12.0);
+            if let Some(partial_path) = self.failed_partial_path.clone() {
+                let del_btn = egui::Button::new(
+                    egui::RichText::new("🗑 Delete partial file").color(DANGER),
+                )
+                .corner_radius(10.0)
+                .min_size(egui::vec2(ui.available_width(), 34.0));
+                if ui.add(del_btn).clicked() {
+                    self.delete_partial(&partial_path);
+                }
+                ui.add_space(6.0);
+            }
             if primary_button(ui, true, "Go back").clicked() {
                 self.reset_session();
+                if self.cfg.connection_mode == ConnectionMode::SelfHosted {
+                    self.refresh_interrupted();
+                    self.screen = Screen::Home;
+                }
             }
         });
+    }
+
+    fn render_interrupted_card(&mut self, ui: &mut egui::Ui) {
+        enum Entry {
+            Incoming(crate::storage::manifest::PendingIncoming),
+            Outgoing(crate::storage::manifest::InterruptedSend),
+        }
+
+        let mut combined: Vec<(u64, Entry)> = Vec::new();
+        for item in &self.interrupted.incoming {
+            combined.push((item.modified_unix, Entry::Incoming(item.clone())));
+        }
+        for item in &self.interrupted.outgoing {
+            combined.push((item.updated_unix, Entry::Outgoing(item.clone())));
+        }
+        combined.sort_by(|a, b| b.0.cmp(&a.0));
+        combined.truncate(crate::storage::manifest::MAX_INTERRUPTED_ITEMS);
+
+        let mut resume_path: Option<String> = None;
+        let mut remove_path: Option<String> = None;
+        let mut delete_path: Option<String> = None;
+
+        card_frame(ui).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            section_label(ui, "INTERRUPTED TRANSFERS");
+            ui.add_space(6.0);
+
+            for (_, entry) in &combined {
+                match entry {
+                    Entry::Outgoing(item) => {
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                ui.set_max_width((ui.available_width() - 126.0).max(120.0));
+                                ui.add(
+                                    egui::Label::new(
+                                        egui::RichText::new(format!("📤 {}", item.file_name))
+                                            .strong()
+                                            .small(),
+                                    )
+                                    .truncate(),
+                                );
+                                let sub = if item.sent_bytes > 0 {
+                                    format!(
+                                        "Outgoing • {} / {}",
+                                        format_bytes(item.sent_bytes),
+                                        format_bytes(item.total_size)
+                                    )
+                                } else {
+                                    format!("Outgoing • {}", format_bytes(item.total_size))
+                                };
+                                ui.label(egui::RichText::new(sub).weak().small());
+                            });
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if ui
+                                        .button("✕")
+                                        .on_hover_text("Remove from list (keeps original file)")
+                                        .clicked()
+                                    {
+                                        remove_path = Some(item.file_path.clone());
+                                    }
+                                    if ui.button("▶ Resume").clicked() {
+                                        resume_path = Some(item.file_path.clone());
+                                    }
+                                },
+                            );
+                        });
+                    }
+                    Entry::Incoming(item) => {
+                        let pct = if item.total_size > 0 {
+                            ((item.downloaded_bytes as f64 / item.total_size as f64) * 100.0).round()
+                                as u64
+                        } else {
+                            0
+                        };
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                ui.set_max_width((ui.available_width() - 92.0).max(120.0));
+                                ui.add(
+                                    egui::Label::new(
+                                        egui::RichText::new(format!("📥 {}", item.sanitized_name))
+                                            .strong()
+                                            .small(),
+                                    )
+                                    .truncate(),
+                                );
+                                ui.label(
+                                    egui::RichText::new(format!(
+                                        "Partial • {} / {} ({pct}%)",
+                                        format_bytes(item.downloaded_bytes),
+                                        format_bytes(item.total_size)
+                                    ))
+                                    .weak()
+                                    .small(),
+                                );
+                            });
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if ui
+                                        .button(egui::RichText::new("🗑 Delete").color(DANGER))
+                                        .on_hover_text("Delete partial file and free disk space")
+                                        .clicked()
+                                    {
+                                        delete_path = Some(item.final_path.clone());
+                                    }
+                                },
+                            );
+                        });
+                    }
+                }
+                ui.add_space(4.0);
+            }
+        });
+
+        if let Some(p) = resume_path {
+            self.resume_interrupted_send(ui.ctx(), &p);
+        }
+        if let Some(p) = remove_path {
+            self.remove_interrupted_send(&p);
+        }
+        if let Some(p) = delete_path {
+            self.delete_partial(&p);
+        }
     }
 
     fn render_settings(&mut self, ui: &mut egui::Ui) {
@@ -757,6 +1075,7 @@ impl PearLinkApp {
                 .add_sized(
                     egui::vec2(ui.available_width(), 32.0),
                     egui::TextEdit::singleline(&mut self.cfg.nickname)
+                        .vertical_align(egui::Align::Center)
                         .hint_text("e.g. Alex"),
                 )
                 .changed()
@@ -786,6 +1105,7 @@ impl PearLinkApp {
                     .pick_folder()
                 {
                     self.cfg.download_dir = dir;
+                    self.refresh_interrupted();
                     changed = true;
                 }
             }
@@ -794,95 +1114,135 @@ impl PearLinkApp {
         ui.add_space(12.0);
         section_label(ui, "THEME");
         ui.add_space(4.0);
-        let opts = [
+        let theme_opts = [
             ("System", None),
             ("Light", Some(false)),
             ("Dark", Some(true)),
         ];
-        let target_idx = opts
-            .iter()
-            .position(|(_, v)| *v == self.cfg.dark_mode)
-            .unwrap_or(0);
-        let anim_idx = ui.ctx().animate_value_with_time(
-            ui.make_persistent_id("pearlink_theme_slider"),
-            target_idx as f32,
-            0.18,
-        );
+        if sliding_pill_selector(ui, "pearlink_theme_slider", &theme_opts, &mut self.cfg.dark_mode) {
+            apply_theme(ui.ctx(), self.cfg.dark_mode);
+            changed = true;
+        }
 
-        let accent = accent_color(ui);
-        egui::Frame::NONE
-            .fill(ui.visuals().extreme_bg_color)
-            .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
-            .corner_radius(10.0)
-            .inner_margin(egui::Margin::same(4))
-            .show(ui, |ui| {
-                let total_w = ui.available_width();
-                let height = 32.0;
-                let (track_rect, _) = ui.allocate_exact_size(
-                    egui::vec2(total_w, height),
-                    egui::Sense::hover(),
-                );
-                let col_w = total_w / 3.0;
-                let pill_rect = egui::Rect::from_min_size(
-                    egui::pos2(track_rect.left() + anim_idx * col_w, track_rect.top()),
-                    egui::vec2(col_w, height),
-                );
-                ui.painter().rect_filled(pill_rect, 7.0, accent);
+        ui.add_space(12.0);
+        section_label(ui, "CONNECTION MODE");
+        ui.add_space(4.0);
+        let conn_opts = [
+            ("Direct 2-Code", ConnectionMode::Manual),
+            ("Self-Hosted Server", ConnectionMode::SelfHosted),
+        ];
+        if sliding_pill_selector(
+            ui,
+            "pearlink_conn_mode_slider",
+            &conn_opts,
+            &mut self.cfg.connection_mode,
+        ) {
+            changed = true;
+        }
+        if self.cfg.connection_mode == ConnectionMode::SelfHosted {
+            ui.add_space(6.0);
+        }
+        if self.cfg.connection_mode == ConnectionMode::SelfHosted {
+            card_frame(ui).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(egui::RichText::new("Server URL:").small().weak());
+                if ui
+                    .add_sized(
+                        egui::vec2(ui.available_width(), 30.0),
+                        egui::TextEdit::singleline(&mut self.cfg.server_url)
+                            .vertical_align(egui::Align::Center)
+                            .hint_text("https://pearlink.example.com or ws://192.168.1.10:8787"),
+                    )
+                    .changed()
+                {
+                    self.server_test_state = ServerTestState::Idle;
+                    changed = true;
+                }
 
-                for (idx, (label, val)) in opts.iter().enumerate() {
-                    let cell_rect = egui::Rect::from_min_size(
-                        egui::pos2(track_rect.left() + idx as f32 * col_w, track_rect.top()),
-                        egui::vec2(col_w, height),
-                    );
-                    let resp = ui.interact(
-                        cell_rect,
-                        ui.scope_id().with(("theme_opt", idx)),
-                        egui::Sense::click(),
-                    );
-                    let active = self.cfg.dark_mode == *val;
-                    let text_color = if active {
-                        egui::Color32::from_rgb(245, 248, 255)
-                    } else if resp.hovered() {
-                        ui.visuals().strong_text_color()
-                    } else {
-                        ui.visuals().text_color()
-                    };
-                    ui.painter().text(
-                        cell_rect.center(),
-                        egui::Align2::CENTER_CENTER,
-                        *label,
-                        egui::FontId::proportional(14.0),
-                        text_color,
-                    );
-                    if resp.clicked() {
-                        self.cfg.dark_mode = *val;
-                        apply_theme(ui.ctx(), self.cfg.dark_mode);
-                        changed = true;
+                ui.add_space(6.0);
+                ui.label(
+                    egui::RichText::new("Access Token (optional):")
+                        .small()
+                        .weak(),
+                );
+                if ui
+                    .add_sized(
+                        egui::vec2(ui.available_width(), 30.0),
+                        egui::TextEdit::singleline(&mut self.cfg.server_token)
+                            .password(true)
+                            .vertical_align(egui::Align::Center)
+                            .hint_text("Pre-shared server token"),
+                    )
+                    .changed()
+                {
+                    self.server_test_state = ServerTestState::Idle;
+                    changed = true;
+                }
+
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    let testing = matches!(self.server_test_state, ServerTestState::Testing);
+                    if ui
+                        .add_enabled(!testing, egui::Button::new("Test connection"))
+                        .clicked()
+                    {
+                        self.start_server_test(ui.ctx());
                     }
+                    match &self.server_test_state {
+                        ServerTestState::Idle => {}
+                        ServerTestState::Testing => {
+                            ui.spinner();
+                            ui.label(egui::RichText::new("Testing...").small().weak());
+                        }
+                        ServerTestState::Ok(msg) => {
+                            ui.label(egui::RichText::new(format!("✓ {msg}")).small().color(SUCCESS));
+                        }
+                        ServerTestState::Err(err) => {
+                            ui.label(egui::RichText::new(err).small().color(DANGER));
+                        }
+                    }
+                });
+
+                ui.add_space(8.0);
+                if toggle_switch_row(
+                    ui,
+                    "pearlink_auto_accept_switch",
+                    "Auto-accept incoming files in Server mode",
+                    Some("Starts saving immediately after 6-digit pairing without confirmation prompt."),
+                    &mut self.cfg.auto_accept,
+                ) {
+                    changed = true;
                 }
             });
+        }
 
         ui.add_space(12.0);
         section_label(ui, "NETWORK & DIAGNOSTICS");
         ui.add_space(4.0);
         card_frame(ui).show(ui, |ui| {
             ui.set_width(ui.available_width());
-            if ui
-                .checkbox(
-                    &mut self.cfg.stun_enabled,
-                    "Enable public STUN for direct Internet connections",
-                )
-                .changed()
-            {
+            if toggle_switch_row(
+                ui,
+                "pearlink_stun_switch",
+                "Enable public STUN for direct Internet connections",
+                None,
+                &mut self.cfg.stun_enabled,
+            ) {
                 changed = true;
             }
+            ui.add_space(8.0);
             ui.label(
                 egui::RichText::new("STUN servers (comma-separated):")
                     .small()
                     .weak(),
             );
             if ui
-                .text_edit_singleline(&mut self.stun_servers_text)
+                .add_sized(
+                    egui::vec2(ui.available_width(), 30.0),
+                    egui::TextEdit::singleline(&mut self.stun_servers_text)
+                        .vertical_align(egui::Align::Center)
+                        .hint_text("stun.l.google.com:19302, stun.cloudflare.com:3478"),
+                )
                 .lost_focus()
             {
                 let parsed: Vec<String> = self
@@ -897,25 +1257,33 @@ impl PearLinkApp {
                 }
             }
 
-            ui.add_space(8.0);
+            ui.add_space(10.0);
+            ui.separator();
+            ui.add_space(6.0);
             ui.horizontal(|ui| {
-                if ui.button("Export redacted diagnostics log").clicked() {
-                    if let Some(path) = rfd::FileDialog::new()
-                        .set_file_name("pearlink-diagnostics.txt")
-                        .save_file()
-                    {
-                        let content = self.diag.export_text();
-                        if std::fs::write(&path, content).is_ok() {
-                            self.toast("Diagnostics log saved.");
+                ui.label(
+                    egui::RichText::new(format!("App data: {}", self.data_dir.display()))
+                        .small()
+                        .weak(),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let export_btn = egui::Button::new("📄  Export diagnostics")
+                        .fill(ui.visuals().extreme_bg_color)
+                        .corner_radius(8.0)
+                        .min_size(egui::vec2(0.0, 30.0));
+                    if ui.add(export_btn).clicked() {
+                        if let Some(path) = rfd::FileDialog::new()
+                            .set_file_name("pearlink-diagnostics.txt")
+                            .save_file()
+                        {
+                            let content = self.diag.export_text();
+                            if std::fs::write(&path, content).is_ok() {
+                                self.toast("Diagnostics log saved.");
+                            }
                         }
                     }
-                }
+                });
             });
-            ui.label(
-                egui::RichText::new(format!("App data: {}", self.data_dir.display()))
-                    .small()
-                    .weak(),
-            );
         });
 
         ui.add_space(12.0);
@@ -924,17 +1292,36 @@ impl PearLinkApp {
         card_frame(ui).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                if ui.button("GitHub Repository").clicked() {
-                    ui.ctx()
-                        .open_url(egui::OpenUrl::new_tab(GITHUB_REPO_URL));
-                }
-                let checking = matches!(self.update_state, UpdateCheckState::Checking);
-                if ui
-                    .add_enabled(!checking, egui::Button::new("Check for updates"))
-                    .clicked()
-                {
-                    self.start_update_check(ui.ctx());
-                }
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.label(
+                        egui::RichText::new(format!("PearLink v{}", env!("CARGO_PKG_VERSION")))
+                            .strong(),
+                    );
+                    ui.label(
+                        egui::RichText::new("Direct P2P • MIT / Apache-2.0 • by Ritolino")
+                            .small()
+                            .weak(),
+                    );
+                });
+
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let checking = matches!(self.update_state, UpdateCheckState::Checking);
+                    let check_btn = egui::Button::new("Check for updates")
+                        .corner_radius(8.0)
+                        .min_size(egui::vec2(0.0, 32.0));
+                    if ui.add_enabled(!checking, check_btn).clicked() {
+                        self.start_update_check(ui.ctx());
+                    }
+
+                    let gh_btn = egui::Button::new("GitHub")
+                        .fill(ui.visuals().extreme_bg_color)
+                        .corner_radius(8.0)
+                        .min_size(egui::vec2(0.0, 32.0));
+                    if ui.add(gh_btn).clicked() {
+                        open_url(GITHUB_REPO_URL);
+                    }
+                });
             });
             match &self.update_state {
                 UpdateCheckState::Idle => {}
@@ -964,7 +1351,7 @@ impl PearLinkApp {
                                 .color(accent_color(ui)),
                         );
                         if ui.button("Open release page").clicked() {
-                            ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                            open_url(&url);
                         }
                     });
                 }
@@ -1076,4 +1463,169 @@ fn open_folder(file_path: &Path) {
     {
         let _ = dir;
     }
+}
+
+fn open_url(url: &str) {
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let _ = std::process::Command::new("rundll32")
+            .args(["url.dll,FileProtocolHandler", url])
+            .spawn();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("open").arg(url).spawn();
+    }
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+    }
+}
+
+fn sliding_pill_selector<T: Copy + PartialEq>(
+    ui: &mut egui::Ui,
+    id_salt: &str,
+    options: &[(&str, T)],
+    current: &mut T,
+) -> bool {
+    let mut changed = false;
+    let target_idx = options
+        .iter()
+        .position(|(_, v)| *v == *current)
+        .unwrap_or(0);
+    let anim_idx = ui.ctx().animate_value_with_time(
+        ui.make_persistent_id(id_salt),
+        target_idx as f32,
+        0.18,
+    );
+
+    let accent = accent_color(ui);
+    egui::Frame::NONE
+        .fill(ui.visuals().extreme_bg_color)
+        .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
+        .corner_radius(10.0)
+        .inner_margin(egui::Margin::same(4))
+        .show(ui, |ui| {
+            let total_w = ui.available_width();
+            let height = 32.0;
+            let (track_rect, _) = ui.allocate_exact_size(
+                egui::vec2(total_w, height),
+                egui::Sense::hover(),
+            );
+            let col_w = total_w / (options.len().max(1) as f32);
+            let pill_rect = egui::Rect::from_min_size(
+                egui::pos2(track_rect.left() + anim_idx * col_w, track_rect.top()),
+                egui::vec2(col_w, height),
+            );
+            ui.painter().rect_filled(pill_rect, 7.0, accent);
+
+            for (idx, (label, val)) in options.iter().enumerate() {
+                let cell_rect = egui::Rect::from_min_size(
+                    egui::pos2(track_rect.left() + idx as f32 * col_w, track_rect.top()),
+                    egui::vec2(col_w, height),
+                );
+                let resp = ui.interact(
+                    cell_rect,
+                    ui.scope_id().with((id_salt, idx)),
+                    egui::Sense::click(),
+                );
+                let active = *current == *val;
+                let text_color = if active {
+                    egui::Color32::from_rgb(245, 248, 255)
+                } else if resp.hovered() {
+                    ui.visuals().strong_text_color()
+                } else {
+                    ui.visuals().text_color()
+                };
+                ui.painter().text(
+                    cell_rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    *label,
+                    egui::FontId::proportional(14.0),
+                    text_color,
+                );
+                if resp.clicked() && *current != *val {
+                    *current = *val;
+                    changed = true;
+                }
+            }
+        });
+
+    changed
+}
+
+fn toggle_switch(ui: &mut egui::Ui, id_salt: &str, on: &mut bool) -> bool {
+    let desired_size = egui::vec2(42.0, 22.0);
+    let (rect, mut response) = ui.allocate_exact_size(desired_size, egui::Sense::click());
+    if response.clicked() {
+        *on = !*on;
+        response.mark_changed();
+    }
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Switch, ui.is_enabled(), *on, "")
+    });
+
+    if ui.is_rect_visible(rect) {
+        let how_on = ui
+            .ctx()
+            .animate_bool_responsive(ui.make_persistent_id(id_salt), *on);
+        let radius = 0.5 * rect.height();
+        let track_off = ui.visuals().extreme_bg_color;
+        let track_on = accent_color(ui);
+        let bg = egui::Color32::from_rgb(
+            egui::lerp((track_off.r() as f32)..=(track_on.r() as f32), how_on) as u8,
+            egui::lerp((track_off.g() as f32)..=(track_on.g() as f32), how_on) as u8,
+            egui::lerp((track_off.b() as f32)..=(track_on.b() as f32), how_on) as u8,
+        );
+        ui.painter().rect_filled(rect, radius, bg);
+        if !*on {
+            ui.painter().rect_stroke(
+                rect,
+                radius,
+                ui.visuals().widgets.noninteractive.bg_stroke,
+                egui::StrokeKind::Inside,
+            );
+        }
+        let circle_x = egui::lerp(
+            (rect.left() + radius)..=(rect.right() - radius),
+            how_on,
+        );
+        let center = egui::pos2(circle_x, rect.center().y);
+        ui.painter().circle_filled(
+            center,
+            0.72 * radius,
+            egui::Color32::from_rgb(245, 248, 255),
+        );
+    }
+
+    response.changed()
+}
+
+fn toggle_switch_row(
+    ui: &mut egui::Ui,
+    id_salt: &str,
+    label: &str,
+    subtitle: Option<&str>,
+    on: &mut bool,
+) -> bool {
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.set_max_width((ui.available_width() - 56.0).max(120.0));
+            ui.label(label);
+            if let Some(sub) = subtitle {
+                ui.label(egui::RichText::new(sub).small().weak());
+            }
+        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if toggle_switch(ui, id_salt, on) {
+                changed = true;
+            }
+        });
+    });
+    changed
 }

@@ -19,28 +19,41 @@ use tokio::sync::Notify;
 #[derive(Debug, Default)]
 pub struct TransferControl {
     paused: AtomicBool,
+    remote_paused: AtomicBool,
     cancelled: AtomicBool,
     notify: Notify,
+    local_pause_notify: Notify,
 }
 
 impl TransferControl {
     pub fn pause(&self) {
         self.paused.store(true, Ordering::SeqCst);
+        self.local_pause_notify.notify_waiters();
     }
 
     pub fn resume(&self) {
         self.paused.store(false, Ordering::SeqCst);
         self.notify.notify_waiters();
+        self.local_pause_notify.notify_waiters();
     }
 
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::SeqCst);
         self.paused.store(false, Ordering::SeqCst);
         self.notify.notify_waiters();
+        self.local_pause_notify.notify_waiters();
     }
 
     pub fn is_paused(&self) -> bool {
         self.paused.load(Ordering::SeqCst)
+    }
+
+    pub fn set_remote_paused(&self, paused: bool) {
+        self.remote_paused.store(paused, Ordering::SeqCst);
+    }
+
+    pub fn is_remote_paused(&self) -> bool {
+        self.remote_paused.load(Ordering::SeqCst)
     }
 
     pub fn is_cancelled(&self) -> bool {
@@ -49,6 +62,16 @@ impl TransferControl {
 
     pub async fn wait_if_paused(&self) {
         while self.is_paused() && !self.is_cancelled() {
+            self.notify.notified().await;
+        }
+    }
+
+    pub async fn wait_local_pause_change(&self) {
+        self.local_pause_notify.notified().await;
+    }
+
+    pub async fn wait_cancelled(&self) {
+        while !self.is_cancelled() {
             self.notify.notified().await;
         }
     }
@@ -298,7 +321,11 @@ where
     let mut chunk_index: u64 = 0;
     let mut resumed_from: u64 = 0;
 
-    match recv_control(link).await? {
+    let initial_ctrl = tokio::select! {
+        _ = ctrl.wait_cancelled() => return Err(TransferError::Cancelled),
+        res = recv_control(link) => res?,
+    };
+    match initial_ctrl {
         ControlMsg::Accept => {}
         ControlMsg::AcceptResume {
             resume_offset,
@@ -349,7 +376,10 @@ where
         }
         hasher.update(&read_buf[..n]);
         encode_chunk_frame(&transfer_id, chunk_index, offset, &read_buf[..n], &mut frame_buf);
-        link.send_frame(FRAME_CHUNK, &frame_buf).await?;
+        tokio::select! {
+            _ = ctrl.wait_cancelled() => return Err(TransferError::Cancelled),
+            res = link.send_frame(FRAME_CHUNK, &frame_buf) => res?,
+        }
         offset += n as u64;
         session_sent += n as u64;
         chunk_index += 1;
@@ -365,7 +395,11 @@ where
     )
     .await?;
 
-    match recv_control(link).await? {
+    let verify_ctrl = tokio::select! {
+        _ = ctrl.wait_cancelled() => return Err(TransferError::Cancelled),
+        res = recv_control(link) => res?,
+    };
+    match verify_ctrl {
         ControlMsg::Verified { ok: true } => {}
         ControlMsg::Verified { ok: false } => {
             return Err(TransferError::Transport(
@@ -560,7 +594,18 @@ where
             }
             return Err(TransferError::Cancelled);
         }
-        match link.recv_frame().await? {
+        let next_frame = tokio::select! {
+            _ = ctrl.wait_cancelled() => {
+                let _ = writer.flush().await;
+                if !manifest.quick_sig.is_empty() {
+                    manifest.chunks_done = expected_index;
+                    let _ = save_manifest_async(&mpath, &manifest).await;
+                }
+                return Err(TransferError::Cancelled);
+            }
+            res = link.recv_frame() => res?,
+        };
+        match next_frame {
             Some((FRAME_CHUNK, frame)) => {
                 let (tid, idx, off, payload) = decode_chunk_frame(&frame)?;
                 if tid != transfer_id

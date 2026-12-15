@@ -1,7 +1,10 @@
+pub mod rendezvous;
+
+use crate::diagnostics::DiagnosticLog;
 use crate::signaling::{
     compute_sas, decode_code, encode_code, now_unix_secs, CodeKind, SignalingCode, SignalingError,
 };
-use crate::transfer::{TransferError, TransportLink, MAX_FRAME_LEN};
+use crate::transfer::{TransferControl, TransferError, TransportLink, MAX_FRAME_LEN};
 use quinn::crypto::rustls::QuicClientConfig;
 use quinn::{
     ClientConfig, Endpoint, EndpointConfig, RecvStream, SendStream, ServerConfig, TokioRuntime,
@@ -47,6 +50,8 @@ pub enum NetworkError {
     HandshakeFailed,
     #[error("Internal TLS setup error.")]
     TlsSetup,
+    #[error("{0}")]
+    Rendezvous(String),
 }
 
 pub fn init_crypto() {
@@ -55,20 +60,75 @@ pub fn init_crypto() {
 
 pub struct QuinnLink {
     endpoint: Endpoint,
+    conn: quinn::Connection,
     send: SendStream,
     recv: RecvStream,
     pub sas_code: String,
     pub peer_nickname: String,
     pub connection_kind: ConnectionKind,
+    pub rendezvous_receipt: Option<String>,
 }
 
 impl QuinnLink {
+    pub fn conn_handle(&self) -> quinn::Connection {
+        self.conn.clone()
+    }
+
     pub async fn close(mut self) {
         let _ = self.send.finish();
-        tokio::time::sleep(Duration::from_millis(150)).await;
+        self.conn.close(0u32.into(), b"closed");
+        tokio::time::sleep(Duration::from_millis(80)).await;
         self.endpoint.close(0u32.into(), b"done");
         self.endpoint.wait_idle().await;
     }
+}
+
+/// Spawns lightweight uni-stream tasks on an active `quinn::Connection` to
+/// mirror local Pause/Resume state to the peer and report remote Pause/Resume.
+pub fn spawn_pause_sync<F>(conn: quinn::Connection, ctrl: Arc<TransferControl>, on_remote_paused: F)
+where
+    F: Fn(bool) + Send + Sync + 'static,
+{
+    let conn_tx = conn.clone();
+    let ctrl_tx = ctrl.clone();
+    tokio::spawn(async move {
+        let mut last_sent = ctrl_tx.is_paused();
+        loop {
+            tokio::select! {
+                _ = ctrl_tx.wait_cancelled() => break,
+                _ = conn_tx.closed() => break,
+                _ = ctrl_tx.wait_local_pause_change() => {
+                    let now = ctrl_tx.is_paused();
+                    if now != last_sent && !ctrl_tx.is_cancelled() {
+                        last_sent = now;
+                        if let Ok(mut uni) = conn_tx.open_uni().await {
+                            let flag: u8 = if now { 1 } else { 0 };
+                            let _ = uni.write_all(&[flag]).await;
+                            let _ = uni.finish();
+                        }
+                    }
+                }
+            }
+        }
+    });
+
+    tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                _ = ctrl.wait_cancelled() => break,
+                _ = conn.closed() => break,
+                incoming = conn.accept_uni() => {
+                    let Ok(mut recv) = incoming else { break; };
+                    let mut buf = [0u8; 1];
+                    if recv.read_exact(&mut buf).await.is_ok() {
+                        let paused = buf[0] == 1;
+                        ctrl.set_remote_paused(paused);
+                        on_remote_paused(paused);
+                    }
+                }
+            }
+        }
+    });
 }
 
 impl TransportLink for QuinnLink {
@@ -121,6 +181,7 @@ pub struct OfferSession {
     socket: StdUdpSocket,
     stun_addrs: Vec<SocketAddr>,
     local_fp: String,
+    diag: Option<DiagnosticLog>,
     pub offer_code: String,
 }
 
@@ -130,7 +191,14 @@ pub struct AnswerSession {
     local_fp: String,
     remote_code: SignalingCode,
     server_config: ServerConfig,
+    diag: Option<DiagnosticLog>,
     pub answer_code: String,
+}
+
+fn log_diag(diag: Option<&DiagnosticLog>, msg: &str) {
+    if let Some(d) = diag {
+        d.push(msg);
+    }
 }
 
 pub async fn create_offer(
@@ -138,7 +206,17 @@ pub async fn create_offer(
     stun_servers: &[String],
     nickname: &str,
 ) -> Result<OfferSession, NetworkError> {
-    let (socket, stun_addrs, priv_ep, pub_ep) = bind_and_stun(stun_enabled, stun_servers)?;
+    create_offer_with_diag(stun_enabled, stun_servers, nickname, None).await
+}
+
+pub async fn create_offer_with_diag(
+    stun_enabled: bool,
+    stun_servers: &[String],
+    nickname: &str,
+    diag: Option<DiagnosticLog>,
+) -> Result<OfferSession, NetworkError> {
+    let (socket, stun_addrs, priv_ep, pub_ep) =
+        bind_and_stun(stun_enabled, stun_servers, diag.as_ref())?;
     let (_cert, _key, fp) = generate_ephemeral_cert()?;
     let code = SignalingCode {
         v: 1,
@@ -154,6 +232,7 @@ pub async fn create_offer(
         socket,
         stun_addrs,
         local_fp: fp,
+        diag,
         offer_code,
     })
 }
@@ -179,10 +258,26 @@ impl OfferSession {
 
     pub async fn connect_with_answer(self, raw_answer: &str) -> Result<QuinnLink, NetworkError> {
         let remote = decode_code(raw_answer, CodeKind::Answer)?;
-        let (peer_addr, socket) =
-            hole_punch_udp(self.socket, self.stun_addrs, remote.pub_ep, remote.priv_ep, false)
-                .await?;
+        let remote_pub_tag = if remote.pub_ep.is_some() { "present" } else { "none" };
+        log_diag(
+            self.diag.as_ref(),
+            &format!("Sender connecting: remote pub_ep={remote_pub_tag}, priv_ep=present"),
+        );
 
+        let (peer_addr, socket) = hole_punch_udp(
+            self.socket,
+            self.stun_addrs,
+            remote.pub_ep,
+            remote.priv_ep,
+            false,
+            self.diag.clone(),
+        )
+        .await?;
+
+        log_diag(
+            self.diag.as_ref(),
+            "UDP hole-punch complete, starting QUIC client handshake...",
+        );
         tokio::time::sleep(Duration::from_millis(250)).await;
 
         let client_cfg = build_pinned_client_config(&remote.fp)?;
@@ -195,28 +290,48 @@ impl OfferSession {
         )?;
         endpoint.set_default_client_config(client_cfg);
 
-        let conn = tokio::time::timeout(
-            Duration::from_secs(15),
-            endpoint
-                .connect(peer_addr, "pearlink.local")
-                .map_err(|_| NetworkError::HandshakeFailed)?,
-        )
-        .await
-        .map_err(|_| NetworkError::HandshakeFailed)?
-        .map_err(|_| NetworkError::HandshakeFailed)?;
+        let connecting = match endpoint.connect(peer_addr, "pearlink.local") {
+            Ok(c) => c,
+            Err(e) => {
+                log_diag(self.diag.as_ref(), &format!("QUIC client connect error: {e}"));
+                return Err(NetworkError::HandshakeFailed);
+            }
+        };
+        let conn = match tokio::time::timeout(Duration::from_secs(15), connecting).await {
+            Ok(Ok(c)) => c,
+            Ok(Err(e)) => {
+                log_diag(
+                    self.diag.as_ref(),
+                    &format!("QUIC client handshake error: {e}"),
+                );
+                return Err(NetworkError::HandshakeFailed);
+            }
+            Err(_) => {
+                log_diag(
+                    self.diag.as_ref(),
+                    "QUIC client handshake timed out after 15s",
+                );
+                return Err(NetworkError::HandshakeFailed);
+            }
+        };
 
-        let (send, recv) = conn
-            .open_bi()
-            .await
-            .map_err(|_| NetworkError::HandshakeFailed)?;
+        let (send, recv) = match conn.open_bi().await {
+            Ok(s) => s,
+            Err(e) => {
+                log_diag(self.diag.as_ref(), &format!("QUIC open_bi error: {e}"));
+                return Err(NetworkError::HandshakeFailed);
+            }
+        };
 
         Ok(QuinnLink {
             endpoint,
+            conn,
             send,
             recv,
             sas_code: compute_sas(&self.local_fp, &remote.fp),
             peer_nickname: remote.nick,
             connection_kind: classify_addr(peer_addr),
+            rendezvous_receipt: None,
         })
     }
 }
@@ -227,8 +342,19 @@ pub async fn create_answer(
     stun_servers: &[String],
     nickname: &str,
 ) -> Result<AnswerSession, NetworkError> {
+    create_answer_with_diag(raw_offer, stun_enabled, stun_servers, nickname, None).await
+}
+
+pub async fn create_answer_with_diag(
+    raw_offer: &str,
+    stun_enabled: bool,
+    stun_servers: &[String],
+    nickname: &str,
+    diag: Option<DiagnosticLog>,
+) -> Result<AnswerSession, NetworkError> {
     let remote = decode_code(raw_offer, CodeKind::Offer)?;
-    let (socket, stun_addrs, priv_ep, pub_ep) = bind_and_stun(stun_enabled, stun_servers)?;
+    let (socket, stun_addrs, priv_ep, pub_ep) =
+        bind_and_stun(stun_enabled, stun_servers, diag.as_ref())?;
     let (cert_der, key_der, fp) = generate_ephemeral_cert()?;
 
     let mut server_config = ServerConfig::with_single_cert(vec![cert_der], key_der.into())
@@ -252,21 +378,37 @@ pub async fn create_answer(
         local_fp: fp,
         remote_code: remote,
         server_config,
+        diag,
         answer_code,
     })
 }
 
 impl AnswerSession {
     pub async fn wait_connected(self) -> Result<QuinnLink, NetworkError> {
+        let remote_pub_tag = if self.remote_code.pub_ep.is_some() {
+            "present"
+        } else {
+            "none"
+        };
+        log_diag(
+            self.diag.as_ref(),
+            &format!("Receiver waiting: remote pub_ep={remote_pub_tag}, priv_ep=present"),
+        );
+
         let (peer_addr, socket) = hole_punch_udp(
             self.socket,
             self.stun_addrs,
             self.remote_code.pub_ep,
             self.remote_code.priv_ep,
             true,
+            self.diag.clone(),
         )
         .await?;
 
+        log_diag(
+            self.diag.as_ref(),
+            "UDP hole-punch complete, waiting for QUIC client handshake...",
+        );
         socket.set_nonblocking(true)?;
         let endpoint = Endpoint::new(
             EndpointConfig::default(),
@@ -275,32 +417,65 @@ impl AnswerSession {
             Arc::new(TokioRuntime),
         )?;
 
-        let incoming = tokio::time::timeout(Duration::from_secs(15), endpoint.accept())
-            .await
-            .map_err(|_| NetworkError::HandshakeFailed)?
-            .ok_or(NetworkError::HandshakeFailed)?;
+        let incoming = match tokio::time::timeout(Duration::from_secs(15), endpoint.accept()).await
+        {
+            Ok(Some(inc)) => inc,
+            Ok(None) => {
+                log_diag(
+                    self.diag.as_ref(),
+                    "QUIC server accept closed before handshake",
+                );
+                return Err(NetworkError::HandshakeFailed);
+            }
+            Err(_) => {
+                log_diag(
+                    self.diag.as_ref(),
+                    "QUIC server accept timed out after 15s",
+                );
+                return Err(NetworkError::HandshakeFailed);
+            }
+        };
 
-        let conn = incoming.await.map_err(|_| NetworkError::HandshakeFailed)?;
-        let (send, recv) = conn
-            .accept_bi()
-            .await
-            .map_err(|_| NetworkError::HandshakeFailed)?;
+        let conn = match incoming.await {
+            Ok(c) => c,
+            Err(e) => {
+                log_diag(
+                    self.diag.as_ref(),
+                    &format!("QUIC server handshake error: {e}"),
+                );
+                return Err(NetworkError::HandshakeFailed);
+            }
+        };
+        let (send, recv) = match conn.accept_bi().await {
+            Ok(s) => s,
+            Err(e) => {
+                log_diag(self.diag.as_ref(), &format!("QUIC accept_bi error: {e}"));
+                return Err(NetworkError::HandshakeFailed);
+            }
+        };
 
         Ok(QuinnLink {
             endpoint,
+            conn,
             send,
             recv,
             sas_code: compute_sas(&self.local_fp, &self.remote_code.fp),
             peer_nickname: self.remote_code.nick,
             connection_kind: classify_addr(peer_addr),
+            rendezvous_receipt: None,
         })
     }
 }
 
 fn tuned_transport_config() -> TransportConfig {
     let mut tc = TransportConfig::default();
-    tc.max_concurrent_uni_streams(0_u8.into());
-    tc.keep_alive_interval(Some(Duration::from_secs(5)));
+    tc.max_concurrent_uni_streams(4_u8.into());
+    tc.keep_alive_interval(Some(Duration::from_secs(2)));
+    tc.max_idle_timeout(Some(
+        Duration::from_secs(5)
+            .try_into()
+            .expect("valid idle timeout"),
+    ));
     tc.congestion_controller_factory(Arc::new(quinn::congestion::BbrConfig::default()));
     // Wider flow-control windows so Gigabit LAN and high-bandwidth fiber aren't capped.
     tc.receive_window(VarInt::from_u32(32 * 1024 * 1024));
@@ -332,6 +507,7 @@ fn tune_udp_buffers(socket: &StdUdpSocket) {
 fn bind_and_stun(
     stun_enabled: bool,
     stun_servers: &[String],
+    diag: Option<&DiagnosticLog>,
 ) -> Result<(StdUdpSocket, Vec<SocketAddr>, SocketAddr, Option<SocketAddr>), NetworkError> {
     let local_ip = find_outbound_local_ip().unwrap_or(IpAddr::V4([127, 0, 0, 1].into()));
     let socket = StdUdpSocket::bind(SocketAddr::new(local_ip, 0))?;
@@ -342,6 +518,14 @@ fn bind_and_stun(
     } else {
         (Vec::new(), None)
     };
+    let pub_tag = if pub_ep.is_some() { "present" } else { "none" };
+    log_diag(
+        diag,
+        &format!(
+            "STUN: enabled={stun_enabled}, resolved_servers={}, pub_ep={pub_tag}",
+            stun_addrs.len()
+        ),
+    );
     Ok((socket, stun_addrs, priv_ep, pub_ep))
 }
 
@@ -532,37 +716,76 @@ async fn hole_punch_udp(
     remote_pub: Option<SocketAddr>,
     remote_priv: SocketAddr,
     passive_first: bool,
+    diag: Option<DiagnosticLog>,
 ) -> Result<(SocketAddr, StdUdpSocket), NetworkError> {
     tokio::task::spawn_blocking(move || {
         let _ = socket.set_read_timeout(Some(Duration::from_millis(100)));
         let start = Instant::now();
         let mut active = !passive_first;
+        let mut logged_switch = false;
         let mut last_ping = Instant::now() - Duration::from_secs(1);
         let mut last_keepalive = Instant::now();
         let mut confirmed: Option<SocketAddr> = None;
+        let mut pings_sent = 0u64;
+        let mut pings_rx = 0u64;
         let mut rx_pong = 0u64;
         let mut both_ok_since: Option<Instant> = None;
         let mut buf = [0u8; 512];
-        let total_timeout = Duration::from_secs(45);
+        let total_timeout = Duration::from_secs(120);
+
+        let role = if passive_first { "passive-first" } else { "active" };
+        let remote_pub_tag = if remote_pub.is_some() { "present" } else { "none" };
+        log_diag(
+            diag.as_ref(),
+            &format!("UDP hole-punch started (role={role}, remote_pub={remote_pub_tag})"),
+        );
 
         loop {
             let elapsed = start.elapsed();
             if !active && elapsed >= Duration::from_secs(15) {
                 active = true;
+                if !logged_switch {
+                    logged_switch = true;
+                    log_diag(
+                        diag.as_ref(),
+                        "UDP hole-punch switching passive->active after 15s",
+                    );
+                }
             }
             if let Some(ok_t) = both_ok_since {
                 if ok_t.elapsed() >= Duration::from_millis(350) {
-                    return Ok((confirmed.unwrap(), socket));
+                    let peer = confirmed.unwrap();
+                    let path = match classify_addr(peer) {
+                        ConnectionKind::LocalNetwork => "LAN",
+                        ConnectionKind::DirectInternet => "Direct Internet",
+                    };
+                    log_diag(
+                        diag.as_ref(),
+                        &format!(
+                            "UDP hole-punch succeeded in {:.1}s (path={path}, pings_sent={pings_sent}, pings_rx={pings_rx}, pongs_rx={rx_pong})",
+                            elapsed.as_secs_f64()
+                        ),
+                    );
+                    return Ok((peer, socket));
                 }
             }
             if elapsed >= total_timeout {
+                log_diag(
+                    diag.as_ref(),
+                    &format!(
+                        "UDP hole-punch timed out after {:.1}s (pings_sent={pings_sent}, pings_rx={pings_rx}, pongs_rx={rx_pong})",
+                        elapsed.as_secs_f64()
+                    ),
+                );
                 return Err(NetworkError::DirectConnectFailed);
             }
 
             if active && last_ping.elapsed() >= Duration::from_millis(200) {
                 let _ = socket.send_to(PUNCH_PING, remote_priv);
+                pings_sent += 1;
                 if let Some(pub_ep) = remote_pub {
                     let _ = socket.send_to(PUNCH_PING, pub_ep);
+                    pings_sent += 1;
                 }
                 last_ping = Instant::now();
             } else if !active && last_keepalive.elapsed() >= Duration::from_secs(8) {
@@ -579,6 +802,7 @@ async fn hole_punch_udp(
                 }
                 let data = &buf[..n];
                 if data == PUNCH_PING {
+                    pings_rx += 1;
                     active = true;
                     let _ = socket.send_to(PUNCH_PONG, src);
                     confirmed.get_or_insert(src);

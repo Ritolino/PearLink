@@ -9,7 +9,7 @@
 ![Engine](https://img.shields.io/badge/Engine-Rust%20%2B%20QUIC%20(quinn)%20%2B%20SwiftUI%20%2F%20egui-7B61FF)
 ![RAM](https://img.shields.io/badge/Peak%20Transfer%20RAM-~16%20MB-brightgreen)
 ![CPU](https://img.shields.io/badge/CPU%20Idle-0.0%25-brightgreen)
-[![Release](https://img.shields.io/badge/Release-v1.0.0-orange)](https://github.com/Ritolino/PearLink/releases/tag/v1.0.0)
+[![Release](https://img.shields.io/badge/Release-v2.0.0-orange)](https://github.com/Ritolino/PearLink/releases/tag/v2.0.0)
 [![License](https://img.shields.io/badge/License-MIT%20%2F%20Apache--2.0-brightgreen.svg)](LICENSE-MIT)
 
 An **ultra-lightweight, zero-server, privacy-first** peer-to-peer desktop file transfer app for Windows and macOS, built in pure Rust to send multi-gigabyte files directly between two computers across different networks. Designed as a minimalist, portable, zero-cloud alternative to browser-based transfer services, heavy Electron clients, and proprietary relay tools.
@@ -22,8 +22,8 @@ An **ultra-lightweight, zero-server, privacy-first** peer-to-peer desktop file t
 
 | Platform | Supported Hardware | Package Format | Download Link |
 | :--- | :--- | :--- | :--- |
-| **🪟 Windows** | 64-bit Windows 10 / 11 | Standalone Portable (.zip) | [**Download PearLink v1.0.0 (.zip)**](https://github.com/Ritolino/PearLink/releases/download/v1.0.0/PearLink-v1.0.0-win-x64.zip) |
-| **🍏 macOS** | Apple Silicon (M1 / M2 / M3 / M4 / M5) | Standalone Bundle (.zip) | [**Download PearLink v1.0.0 (.zip)**](https://github.com/Ritolino/PearLink/releases/download/v1.0.0/PearLink-v1.0.0-macOS.zip) |
+| **🪟 Windows** | 64-bit Windows 10 / 11 | Standalone Portable (.zip) | [**Download PearLink v2.0.0 (.zip)**](https://github.com/Ritolino/PearLink/releases/download/v2.0.0/PearLink-v2.0.0-win-x64.zip) |
+| **🍏 macOS** | Apple Silicon (M1 / M2 / M3 / M4 / M5) | Standalone Bundle (.zip) | [**Download PearLink v2.0.0 (.zip)**](https://github.com/Ritolino/PearLink/releases/download/v2.0.0/PearLink-v2.0.0-macOS.zip) |
 
 *Simply download the `.zip`, extract, and run. Zero installer, zero background services, zero configuration required.*
 
@@ -32,7 +32,7 @@ An **ultra-lightweight, zero-server, privacy-first** peer-to-peer desktop file t
 ## ✨ Features
 
 - **🔒 100% Private, Zero Proprietary Servers & Zero Telemetry**: Bytes travel directly peer-to-peer over encrypted **QUIC (TLS 1.3 with certificate pinning)** with zero cloud storage, zero accounts, zero analytics, zero automatic background updates, and zero administrator privileges.
-- **⚡ Ultra-Lightweight (~11 MB Portable Binary) & Streaming Disk I/O**: Built in native Rust (`quinn`) with static linking, bounded memory queues (measured at **16.39 MB peak RAM** during a **2.72 GB** real-Internet transfer at **62.90 MB/s**), and **0.0% idle CPU** (`egui`/`eframe` `glow` on Windows, native SwiftUI Liquid Glass on macOS 26+).
+- **⚡ Ultra-Lightweight (~11 MB Portable Binary) & Streaming Disk I/O**: Built in native Rust (`quinn`) with static linking, bounded memory queues (measured at **16.39 MB peak RAM** during a **2.72 GB** real-Internet transfer at **62.90 MB/s**), **0.0% idle CPU**, and proven on a real-world **~200 GB** single-file transfer across two different home fiber ISPs (Windows ↔ Windows) at **77.37 MB/s** sustained average over **~46 min** (**1.1 s** UDP hole-punch, **SHA-256** verified, zero relay). (`egui`/`eframe` `glow` on Windows, native SwiftUI Liquid Glass on macOS 26+).
 - **🔑 Compact 2-Code Manual Signaling (`DLO1-` / `DLA1-`)**: Exchange short, time-limited (30 min) Base64URL connection and response codes via any messaging app you already use—no rendezvous servers and no raw SDP walls of text.
 - **🛡️ MITM Protection via SAS (`XX-XX-XX`)**: Both peers verify a short 6-character Short Authentication String derived from their TLS certificate fingerprints before any file data is transferred.
 - **⏸️ Verified Resume & Integrity (`DLT1` + `.part.manifest`)**: Progressive writing to `.part` files, strict filename sanitization (blocking path traversal), free-space checks, streaming **SHA-256** verification before final rename, and **Pause / Resume / Cancel** with prefix SHA-256 verification on reconnect.
@@ -79,7 +79,7 @@ An **ultra-lightweight, zero-server, privacy-first** peer-to-peer desktop file t
 ## ❓ Frequently Asked Questions
 
 **What makes PearLink different from WeTransfer, Snapdrop, or Wormhole?**  
-PearLink never uploads your files to cloud storage and never routes your bytes through third-party relay servers. Unlike browser tools that hit RAM limits on multi-gigabyte files, PearLink streams directly from disk to disk over QUIC with bounded memory, making 20 GB+ transfers practical without servers or accounts.
+PearLink never uploads your files to cloud storage and never routes your bytes through third-party relay servers. Unlike browser tools that hit RAM limits on multi-gigabyte files, PearLink streams directly from disk to disk over QUIC with bounded memory, making **200 GB+** transfers practical without servers or accounts.
 
 **How does PearLink achieve such low memory and CPU usage?**  
 PearLink is written in pure Rust using `quinn` for QUIC transport (with BBR pacing and `socket2` UDP buffer tuning) and native platform UIs (`egui`/`eframe` `glow` on Windows, SwiftUI Liquid Glass on macOS 26+). Files are never loaded into RAM: they are read and written in configurable chunks (256 KiB default) with bounded backpressure queues and streaming SHA-256 hashing.
@@ -92,7 +92,7 @@ Because PearLink refuses to silently relay your files through third-party TURN s
 
 ---
 
-## 🐳 Self-Hosted Rendezvous Mode (v2.0.0 WIP)
+## 🐳 Self-Hosted Rendezvous Mode (v2.0.0)
 
 Prefer to skip copying long `DLO1-` / `DLA1-` codes? You can host your own lightweight **`pearlink-server`** (~10 MB RAM, zero database, zero disk persistence) and pair with friends using a **6-digit code** (e.g. `482-915`).
 
@@ -101,14 +101,16 @@ Prefer to skip copying long `DLO1-` / `DLA1-` codes? You can host your own light
   ```bash
   docker compose up -d
   ```
-- **Environment variables:** `PEARLINK_PORT` (`8787`), `PEARLINK_TOKEN` (optional Pre-Shared Key), `PEARLINK_TTL_SECS` (`300`), `PEARLINK_MAX_ROOMS` (`256`), `PEARLINK_STUN_ENABLED` (`false`), `PEARLINK_STUN_PORT` (`3478`).
-- Put it behind any TLS reverse proxy (Caddy, Nginx, Traefik, Cloudflare Tunnel) for `wss://`, or use `ws://` directly on LAN / Tailscale, then switch **Connection Mode → Self-Hosted Server** in **Settings**.
+- **Environment variables:** `PEARLINK_PORT` (`8787`), `PEARLINK_TOKEN` (optional Pre-Shared Key, recommended in `.env`), `PEARLINK_TTL_SECS` (`300`), `PEARLINK_MAX_ROOMS` (`256`), `PEARLINK_MAX_CONNECTIONS` (`10`), `PEARLINK_TRUST_CLOUDFLARE` (`true`), `PEARLINK_MAX_FAILED_ATTEMPTS` (`3`, permanent IP/token ban), `PEARLINK_STUN_ENABLED` (`false`), `PEARLINK_STUN_PORT` (`3478`), plus optional internal-only stats/dashboard/user-management (`PEARLINK_LOG=false`, `PEARLINK_DASHBOARD=false`, `PEARLINK_USER_MANAGEMENT=false`, `PEARLINK_AUTO_SUSPEND_MULTI_IP=false`, `PEARLINK_ADMIN_PORT=8788`, `PEARLINK_LOG_RETENTION_DAYS=7`).
+- Put it behind any TLS reverse proxy (Caddy, Nginx, Traefik, Cloudflare Tunnel) for `wss://`, or use `ws://` directly on LAN / Tailscale, then switch **Connection Mode → Self-Hosted Server** in **Settings**. See the [**Self-Hosting Guide**](docs/SELF_HOSTING.md) for `.env`, `read_only: true` + `./data:/data`, port isolation (`8787` vs `8788`), Cloudflare Tunnel setup, and `curl` verification.
 
 ---
 
 ## 📚 Documentation
 
 - [Architecture](docs/ARCHITECTURE.md)
+- [Self-Hosting Guide](docs/SELF_HOSTING.md)
+- [Brand Guidelines](docs/BRAND_GUIDELINES.md)
 - [Decisions & Known Risks](docs/DECISIONS_AND_BUGS.md)
 - [Windows Portable & AV Checklist](docs/RELEASE_AV_CHECKLIST.md)
 - [Changelog](CHANGELOG.md)

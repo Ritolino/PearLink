@@ -9,13 +9,14 @@
 ### Cosa funziona molto bene
 - **Nome (`PearLink`):** breve, scorrevole, facilissimo da ricordare e pronunciare sia in italiano che in inglese. L'unione tra un elemento concreto/giocoso (**Pear**) e un concetto tecnico (**Link**) evita l'effetto freddo o generico tipico dei nomi SaaS/tech.
 - **Silhouette del pittogramma:** la pera con picciolo e foglia è riconoscibile al primo sguardo anche senza testo (ottima per app icon e avatar).
-- **Metafora visiva riuscita:** l'orbita diagonale e il collegamento a due nodi interni raccontano subito "connessione / network / flusso" senza appesantire la forma.
+- **Metafora visiva riuscita:** lo swoosh orbitale affusolato su ellisse ruotata (fuso direttamente con la parte superiore della pera e separato solo da un unico taglio curvo inferiore) e il collegamento a due nodi interni raccontano subito "connessione / network / flusso" senza spezzare la silhouette della pera.
 - **Palette bicolore pulita:** il contrasto tra Deep Navy (`#0A1628`) e Electric Blue (`#0057FF`) su sfondo chiaro comunica modernità, chiarezza e fiducia.
 
 ### Punti affinati nella suite vettoriale
 1. **Contrasto in Dark Mode:** nel mockup su sfondo scuro `#0A1628`, il blu `#0057FF` tende a impastarsi leggermente sui dettagli interni (nodi del link e parola `link`). Nei vettoriali dark (`*-darkmode.svg`, `*-lockup-dark.svg`) è stato introdotto **Pear Bright Blue (`#2979FF`)**, che mantiene il carattere del blu elettrico aumentando nettamente la leggibilità WCAG.
-2. **Leggibilità a micro-dimensioni (16–32 px):** l'anello orbitale sottile e il nodo interno si chiudono facilmente alle dimensioni delle favicon del browser. È stata quindi creata una variante dedicata e semplificata ([pearlink-favicon.svg](../assets/brand/pearlink-favicon.svg)) con tratti più spessi e senza orbita esterna.
-3. **Ritagli trasparenti reali:** tutti i vettoriali usano `<mask>` reali anziché tracciati bianchi opachi, così il simbolo funziona perfettamente sopra qualsiasi sfondo, gradiente o foto.
+2. **Swoosh organico affusolato (v2.0):** al posto dell'anello ellittico a spessore uniforme che tagliava in due la pera, il nuovo tracciato su ellisse ruotata si assottiglia fino a punte fini alle estremità superiori, fondendosi senza spazi vuoti con la parte alta della pera e lasciando un unico taglio curvo pulito sotto la fascia frontale (con base inferiore rotonda).
+3. **Leggibilità a micro-dimensioni (16–32 px):** lo swoosh sottile e il nodo interno si chiudono facilmente alle dimensioni delle favicon del browser. È stata quindi mantenuta una variante dedicata e semplificata ([pearlink-favicon.svg](../assets/brand/pearlink-favicon.svg)) con tratti più spessi e senza orbita esterna.
+4. **Ritagli trasparenti reali:** tutti i vettoriali usano `<mask>` reali anziché tracciati bianchi opachi, così il simbolo funziona perfettamente sopra qualsiasi sfondo, gradiente o foto.
 
 ---
 

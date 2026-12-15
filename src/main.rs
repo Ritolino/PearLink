@@ -20,7 +20,7 @@ fn main() {
         });
         let options = eframe::NativeOptions {
             viewport: egui::ViewportBuilder::default()
-                .with_inner_size([560.0, 720.0])
+                .with_inner_size([560.0, 860.0])
                 .with_min_inner_size([560.0, 720.0])
                 .with_icon(icon),
             ..Default::default()
