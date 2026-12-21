@@ -169,6 +169,46 @@ struct SettingsView: View {
                             }
                     }
 
+                    Toggle(isOn: $model.config.transferLogsEnabled) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Save per-transfer diagnostic log")
+                            Text("Writes a redacted session log file at the end of every transfer. Off by default; no IPs, ports, or pairing codes are ever included.")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .toggleStyle(.switch)
+                    .tint(PeraTheme.accent(for: scheme))
+                    .onChange(of: model.config.transferLogsEnabled) { _, _ in
+                        model.saveConfig()
+                    }
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Log folder:")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        TextField("Path to folder where transfer logs are saved", text: $model.config.logDir)
+                            .textFieldStyle(.roundedBorder)
+                            .onSubmit { model.saveConfig() }
+                            .onChange(of: model.config.logDir) { _, _ in
+                                model.saveConfig()
+                            }
+                        HStack(spacing: 8) {
+                            Button("Browse...") {
+                                model.pickLogFolder()
+                            }
+                            .buttonStyle(PeraSecondaryButtonStyle())
+
+                            Button {
+                                model.openLogFolder()
+                            } label: {
+                                Label("Open folder", systemImage: "folder")
+                            }
+                            .buttonStyle(PeraSecondaryButtonStyle())
+                        }
+                    }
+
                     Button {
                         model.exportDiagnostics()
                     } label: {

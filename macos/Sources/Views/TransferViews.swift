@@ -5,13 +5,22 @@ struct TransferringView: View {
     let state: ActiveTransferState
     @Environment(\.colorScheme) private var scheme
 
+    private var isVerifying: Bool {
+        state.verifyingTotal != nil
+    }
+
     private var fraction: Double {
+        if let vTotal = state.verifyingTotal {
+            guard vTotal > 0 else { return 0 }
+            let vDone = state.verifyingDone ?? 0
+            return min(max(Double(vDone) / Double(vTotal), 0), 1)
+        }
         guard state.total > 0 else { return 0 }
         return min(max(Double(state.done) / Double(state.total), 0), 1)
     }
 
     private var waitingConfirm: Bool {
-        state.isSender && !state.baselineInitialized
+        !isVerifying && state.isSender && !state.baselineInitialized
     }
 
     private var anyPaused: Bool {
@@ -28,7 +37,9 @@ struct TransferringView: View {
     }
 
     private var transferTitle: String {
-        if waitingConfirm {
+        if isVerifying {
+            return state.isSender ? "Verifying  →  \(peerDisplay)" : "Verifying  ←  \(peerDisplay)"
+        } else if waitingConfirm {
             return "Waiting for \(peerDisplay)"
         } else if anyPaused {
             return state.isSender ? "Paused  →  \(peerDisplay)" : "Paused  ←  \(peerDisplay)"
@@ -59,7 +70,34 @@ struct TransferringView: View {
 
                 Spacer(minLength: 8)
 
-                if waitingConfirm {
+                if isVerifying {
+                Text("Connection: \(state.connKind)  •  SAS: \(state.sasCode)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                ProgressView(value: fraction)
+                    .tint(PeraTheme.accent(for: scheme))
+
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Verifying existing data before resume...")
+                            .font(.subheadline.weight(.semibold))
+                        Text("\(Formatters.bytes(state.verifyingDone ?? 0)) / \(Formatters.bytes(state.verifyingTotal ?? 0))")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Spacer(minLength: 8)
+
+                    Button {
+                        model.cancelTransfer()
+                    } label: {
+                        Label("Cancel", systemImage: "xmark")
+                    }
+                    .buttonStyle(PeraSecondaryButtonStyle(hoverTint: PeraTheme.danger))
+                }
+                .padding(.top, 2)
+            } else if waitingConfirm {
                     Label("SAS: \(state.sasCode)", systemImage: "checkmark.shield.fill")
                         .font(.caption.weight(.bold))
                         .foregroundStyle(PeraTheme.success)
@@ -76,7 +114,34 @@ struct TransferringView: View {
                 }
             }
 
-            if waitingConfirm {
+            if isVerifying {
+                Text("Connection: \(state.connKind)  •  SAS: \(state.sasCode)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                ProgressView(value: fraction)
+                    .tint(PeraTheme.accent(for: scheme))
+
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Verifying existing data before resume...")
+                            .font(.subheadline.weight(.semibold))
+                        Text("\(Formatters.bytes(state.verifyingDone ?? 0)) / \(Formatters.bytes(state.verifyingTotal ?? 0))")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Spacer(minLength: 8)
+
+                    Button {
+                        model.cancelTransfer()
+                    } label: {
+                        Label("Cancel", systemImage: "xmark")
+                    }
+                    .buttonStyle(PeraSecondaryButtonStyle(hoverTint: PeraTheme.danger))
+                }
+                .padding(.top, 2)
+            } else if waitingConfirm {
                 Text("Connection: \(state.connKind)")
                     .font(.caption)
                     .foregroundStyle(.secondary)

@@ -36,7 +36,10 @@ jobs:
         run: cargo test --locked
 
       - name: Build release binary
-        run: cargo build --release --locked
+        shell: pwsh
+        run: |
+          $env:RUSTFLAGS = "--remap-path-prefix=$env:USERPROFILE=/user --remap-path-prefix=$env:GITHUB_WORKSPACE=/src"
+          cargo build --release --locked
 
       - name: Verify zero VCRUNTIME140 dynamic dependency
         shell: pwsh

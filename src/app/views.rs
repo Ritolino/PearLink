@@ -185,7 +185,7 @@ impl PearLinkApp {
                         egui::vec2((ui.available_width() - 122.0).max(140.0), 36.0),
                         egui::TextEdit::singleline(&mut self.short_code_input)
                             .font(egui::FontId::monospace(16.0))
-                            .vertical_align(egui::Align::Center)
+                            .align(egui::Align2::LEFT_CENTER)
                             .margin(egui::Margin::symmetric(10, 6))
                             .hint_text("482-915"),
                     );
@@ -634,6 +634,8 @@ impl PearLinkApp {
             display_eta_secs,
             baseline_initialized,
             is_sender,
+            verifying_done,
+            verifying_total,
             ..
         } = &self.phase
         else {
@@ -648,13 +650,22 @@ impl PearLinkApp {
         let total = *total;
         let speed_mb = *display_speed_mb;
         let eta_secs = *display_eta_secs;
-        let waiting_confirm = *is_sender && !*baseline_initialized;
+        let is_verifying = verifying_total.is_some();
+        let v_done = verifying_done.unwrap_or(0);
+        let v_total = verifying_total.unwrap_or(0);
+        let waiting_confirm = !is_verifying && *is_sender && !*baseline_initialized;
         let is_sender = *is_sender;
         let paused = self.control.as_ref().is_some_and(|c| c.is_paused());
         let remote_paused = self.control.as_ref().is_some_and(|c| c.is_remote_paused());
         let any_paused = paused || remote_paused;
 
-        let frac = if total > 0 {
+        let frac = if is_verifying {
+            if v_total > 0 {
+                (v_done as f32 / v_total as f32).clamp(0.0, 1.0)
+            } else {
+                0.0
+            }
+        } else if total > 0 {
             (done as f32 / total as f32).clamp(0.0, 1.0)
         } else {
             0.0
@@ -667,7 +678,13 @@ impl PearLinkApp {
             } else {
                 peer_nick.trim()
             };
-            let dir_label = if waiting_confirm {
+            let dir_label = if is_verifying {
+                if is_sender {
+                    format!("Verifying  →  {peer_display}")
+                } else {
+                    format!("Verifying  ←  {peer_display}")
+                }
+            } else if waiting_confirm {
                 format!("Waiting for {peer_display}")
             } else if any_paused {
                 if is_sender {
@@ -694,7 +711,60 @@ impl PearLinkApp {
                 });
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if waiting_confirm {
+                    if is_verifying {
+                ui.label(
+                    egui::RichText::new(format!("Connection: {conn_label}  •  SAS: {sas_code}"))
+                        .small()
+                        .weak(),
+                );
+                ui.add_space(10.0);
+                ui.add(
+                    egui::ProgressBar::new(frac)
+                        .desired_height(10.0)
+                        .fill(accent_color(ui))
+                        .animate(false),
+                );
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        ui.label(
+                            egui::RichText::new("Verifying existing data before resume...")
+                                .strong(),
+                        );
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "{} / {}",
+                                format_bytes(v_done),
+                                format_bytes(v_total)
+                            ))
+                            .small()
+                            .weak(),
+                        );
+                    });
+                    if let Some(ctrl) = &self.control {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.scope(|ui| {
+                                let vis = &mut ui.visuals_mut().widgets.hovered;
+                                vis.bg_fill = DANGER;
+                                vis.weak_bg_fill = DANGER;
+                                vis.bg_stroke = egui::Stroke::new(1.0, DANGER);
+                                vis.fg_stroke = egui::Stroke::new(1.0, egui::Color32::WHITE);
+
+                                let cancel_btn = egui::Button::new("✕  Cancel")
+                                    .corner_radius(8.0)
+                                    .min_size(egui::vec2(0.0, 32.0));
+                                if ui.add(cancel_btn).clicked() {
+                                    ctrl.cancel();
+                                }
+                            });
+                        });
+                    }
+                });
+                return;
+            }
+
+            if waiting_confirm {
                         egui::Frame::NONE
                             .fill(egui::Color32::from_rgba_unmultiplied(16, 185, 129, 24))
                             .stroke(egui::Stroke::new(
@@ -722,6 +792,59 @@ impl PearLinkApp {
             });
 
             ui.add_space(6.0);
+
+            if is_verifying {
+                ui.label(
+                    egui::RichText::new(format!("Connection: {conn_label}  •  SAS: {sas_code}"))
+                        .small()
+                        .weak(),
+                );
+                ui.add_space(10.0);
+                ui.add(
+                    egui::ProgressBar::new(frac)
+                        .desired_height(10.0)
+                        .fill(accent_color(ui))
+                        .animate(false),
+                );
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        ui.label(
+                            egui::RichText::new("Verifying existing data before resume...")
+                                .strong(),
+                        );
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "{} / {}",
+                                format_bytes(v_done),
+                                format_bytes(v_total)
+                            ))
+                            .small()
+                            .weak(),
+                        );
+                    });
+                    if let Some(ctrl) = &self.control {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.scope(|ui| {
+                                let vis = &mut ui.visuals_mut().widgets.hovered;
+                                vis.bg_fill = DANGER;
+                                vis.weak_bg_fill = DANGER;
+                                vis.bg_stroke = egui::Stroke::new(1.0, DANGER);
+                                vis.fg_stroke = egui::Stroke::new(1.0, egui::Color32::WHITE);
+
+                                let cancel_btn = egui::Button::new("✕  Cancel")
+                                    .corner_radius(8.0)
+                                    .min_size(egui::vec2(0.0, 32.0));
+                                if ui.add(cancel_btn).clicked() {
+                                    ctrl.cancel();
+                                }
+                            });
+                        });
+                    }
+                });
+                return;
+            }
 
             if waiting_confirm {
                 ui.label(
@@ -1075,7 +1198,7 @@ impl PearLinkApp {
                 .add_sized(
                     egui::vec2(ui.available_width(), 32.0),
                     egui::TextEdit::singleline(&mut self.cfg.nickname)
-                        .vertical_align(egui::Align::Center)
+                        .align(egui::Align2::LEFT_CENTER)
                         .hint_text("e.g. Alex"),
                 )
                 .changed()
@@ -1150,7 +1273,7 @@ impl PearLinkApp {
                     .add_sized(
                         egui::vec2(ui.available_width(), 30.0),
                         egui::TextEdit::singleline(&mut self.cfg.server_url)
-                            .vertical_align(egui::Align::Center)
+                            .align(egui::Align2::LEFT_CENTER)
                             .hint_text("https://pearlink.example.com or ws://192.168.1.10:8787"),
                     )
                     .changed()
@@ -1170,7 +1293,7 @@ impl PearLinkApp {
                         egui::vec2(ui.available_width(), 30.0),
                         egui::TextEdit::singleline(&mut self.cfg.server_token)
                             .password(true)
-                            .vertical_align(egui::Align::Center)
+                            .align(egui::Align2::LEFT_CENTER)
                             .hint_text("Pre-shared server token"),
                     )
                     .changed()
@@ -1240,7 +1363,7 @@ impl PearLinkApp {
                 .add_sized(
                     egui::vec2(ui.available_width(), 30.0),
                     egui::TextEdit::singleline(&mut self.stun_servers_text)
-                        .vertical_align(egui::Align::Center)
+                        .align(egui::Align2::LEFT_CENTER)
                         .hint_text("stun.l.google.com:19302, stun.cloudflare.com:3478"),
                 )
                 .lost_focus()
@@ -1256,6 +1379,52 @@ impl PearLinkApp {
                     changed = true;
                 }
             }
+
+            ui.add_space(10.0);
+            if toggle_switch_row(
+                ui,
+                "pearlink_transfer_logs_switch",
+                "Save per-transfer diagnostic log",
+                Some(
+                    "Writes a redacted session log file at the end of every transfer. Off by default; no IPs, ports, or pairing codes are ever included.",
+                ),
+                &mut self.cfg.transfer_logs_enabled,
+            ) {
+                changed = true;
+            }
+            ui.add_space(6.0);
+            ui.label(egui::RichText::new("Log folder:").small().weak());
+            if ui
+                .add_sized(
+                    egui::vec2(ui.available_width(), 30.0),
+                    egui::TextEdit::singleline(&mut self.log_dir_text)
+                        .align(egui::Align2::LEFT_CENTER)
+                        .hint_text("Path to folder where transfer logs are saved"),
+                )
+                .changed()
+            {
+                let trimmed = self.log_dir_text.trim();
+                if !trimmed.is_empty() {
+                    self.cfg.log_dir = std::path::PathBuf::from(trimmed);
+                    changed = true;
+                }
+            }
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                if ui.button("Browse...").clicked() {
+                    if let Some(dir) = rfd::FileDialog::new()
+                        .set_directory(&self.cfg.log_dir)
+                        .pick_folder()
+                    {
+                        self.log_dir_text = dir.display().to_string();
+                        self.cfg.log_dir = dir;
+                        changed = true;
+                    }
+                }
+                if ui.button("📂 Open folder").clicked() {
+                    open_dir(&self.cfg.log_dir);
+                }
+            });
 
             ui.add_space(10.0);
             ui.separator();
@@ -1462,6 +1631,22 @@ fn open_folder(file_path: &Path) {
     #[cfg(not(target_os = "windows"))]
     {
         let _ = dir;
+    }
+}
+
+fn open_dir(dir: &Path) {
+    let _ = std::fs::create_dir_all(dir);
+    #[cfg(target_os = "windows")]
+    {
+        let _ = std::process::Command::new("explorer").arg(dir).spawn();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("open").arg(dir).spawn();
+    }
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(dir).spawn();
     }
 }
 

@@ -36,6 +36,16 @@ enum ClientMsg {
         receipt: Option<String>,
         #[serde(default)]
         role: Option<String>,
+        #[serde(default)]
+        resumed: bool,
+        #[serde(default)]
+        cancelled: bool,
+        #[serde(default)]
+        total_bytes: Option<u64>,
+        #[serde(default)]
+        error_reason: Option<String>,
+        #[serde(default)]
+        diag_log: Option<String>,
     },
 }
 
@@ -151,19 +161,24 @@ pub async fn test_server_connection(server_url: &str, token: &str) -> Result<Str
     Ok("Connected to rendezvous server.".to_string())
 }
 
+pub struct TransferReportPayload {
+    pub bytes: u64,
+    pub duration_secs: f64,
+    pub avg_mb_s: f64,
+    pub conn_kind: String,
+    pub ok: bool,
+    pub receipt: Option<String>,
+    pub role: &'static str,
+    pub resumed: bool,
+    pub cancelled: bool,
+    pub total_bytes: Option<u64>,
+    pub error_reason: Option<String>,
+    pub diag_log: Option<String>,
+}
+
 /// Sends a tiny, fire-and-forget transfer summary to the self-hosted server after completion.
 /// Never blocks the UI, never writes local files, and silently ignores network errors.
-pub fn spawn_report_transfer(
-    server_url: String,
-    token: String,
-    bytes: u64,
-    duration_secs: f64,
-    avg_mb_s: f64,
-    conn_kind: String,
-    ok: bool,
-    receipt: Option<String>,
-    role: &'static str,
-) {
+pub fn spawn_report_transfer(server_url: String, token: String, payload: TransferReportPayload) {
     tokio::spawn(async move {
         let Ok(ws_url) = normalize_ws_url(&server_url) else {
             return;
@@ -177,13 +192,18 @@ pub fn spawn_report_transfer(
             return;
         };
         if let Ok(json) = serde_json::to_string(&ClientMsg::ReportTransfer {
-            bytes,
-            duration_secs,
-            avg_mb_s,
-            conn_kind,
-            ok,
-            receipt,
-            role: Some(role.to_string()),
+            bytes: payload.bytes,
+            duration_secs: payload.duration_secs,
+            avg_mb_s: payload.avg_mb_s,
+            conn_kind: payload.conn_kind,
+            ok: payload.ok,
+            receipt: payload.receipt,
+            role: Some(payload.role.to_string()),
+            resumed: payload.resumed,
+            cancelled: payload.cancelled,
+            total_bytes: payload.total_bytes,
+            error_reason: payload.error_reason,
+            diag_log: payload.diag_log,
         }) {
             let _ = tokio::time::timeout(
                 Duration::from_secs(2),

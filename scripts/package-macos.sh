@@ -43,8 +43,12 @@ done < <(find macos/Sources -name '*.swift' -print0 | sort -z)
 swiftc -O -parse-as-library \
   -swift-version 6 \
   -target arm64-apple-macosx26.0 \
+  -debug-prefix-map "$ROOT=/src" \
+  -file-prefix-map "$HOME=/home" \
   -I macos/CBridge \
   -Xcc -fmodule-map-file=macos/CBridge/module.modulemap \
+  -Xcc -ffile-prefix-map="$ROOT=/src" \
+  -Xcc -ffile-prefix-map="$HOME=/home" \
   "${SWIFT_FILES[@]}" \
   "$RUST_LIB" \
   -framework SwiftUI \
@@ -54,8 +58,16 @@ swiftc -O -parse-as-library \
   -framework UniformTypeIdentifiers \
   -o "$MACOS_DIR/PearLink"
 
-strip -x "$MACOS_DIR/PearLink" || true
+strip -x "$MACOS_DIR/PearLink"
 chmod +x "$MACOS_DIR/PearLink"
+
+echo "==> Zero-PII binary check..."
+if strings "$MACOS_DIR/PearLink" | grep -Eq '/Users/(runner|distiller)|/Users/[^[:space:]]+'; then
+  if strings "$MACOS_DIR/PearLink" | grep -E '/Users/' | grep -Ev '/Users/(runner|distiller)' | head -n 5; then
+    echo "ERROR: Local /Users/ path found in compiled PearLink binary!" >&2
+    exit 1
+  fi
+fi
 
 cp resources/pearlink.icns "$RES_DIR/pearlink.icns"
 cp assets/pearlink-icon.png "$RES_DIR/pearlink-icon.png"
@@ -75,7 +87,7 @@ COPYFILE_DISABLE=1 ditto --norsrc -c -k --keepParent "$APP_BUNDLE" "$ZIP_PATH"
 ZIP_HASH="$(shasum -a 256 "$ZIP_PATH" | awk '{print $1}')"
 BIN_HASH="$(shasum -a 256 "$MACOS_DIR/PearLink" | awk '{print $1}')"
 
-cat > "$OUT_DIR/SHA256SUMS-macOS.txt" <<EOF
+cat > "$OUT_DIR/SHA256SUMS.txt" <<EOF
 $ZIP_HASH  $ZIP_NAME
 $BIN_HASH  PearLink.app/Contents/MacOS/PearLink
 EOF

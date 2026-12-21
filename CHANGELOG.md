@@ -4,6 +4,41 @@ All notable changes to PearLink will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.1] — 2026-12-21 (Zero-PII Hardening, Diagnostic Logs & Dashboard Polish)
+
+### Security & Hardening (Zero-PII)
+- **Build & Packaging Hardening (`.github/workflows/release.yml`, `scripts/package-macos.sh`):** added Windows `RUSTFLAGS` `--remap-path-prefix`, macOS Swift `-debug-prefix-map` / `-file-prefix-map` + `strip -x` + post-build `/Users/` check, and unified `SHA256SUMS.txt` covering macOS & Windows archives.
+- **Documentation & History Cleanup (`docs/DECISIONS_AND_BUGS.md`, `spike/ISTRUZIONI.txt`, Git history):** neutralized third-party tool mentions and cleaned Git history (`main`, `v1.0.0`, `v2.0.0`) to remove legacy local path references.
+- **Legacy Release Cleanup:** older release binary assets (`v1.0.0`, `v2.0.0`) replaced with Zero-PII hardened `v2.1.1` builds.
+
+### Added
+- **Opt-in per-transfer diagnostic log switch in Settings (Windows & macOS parity):** optional toggle (`transfer_logs_enabled`, off by default) to automatically save redacted per-transfer session logs (`pearlink-YYYYMMDD-HHMMSS-<role>-<outcome>.log`) in `Logs/` next to the executable (or `data_dir/Logs` fallback), with editable `log_dir` path, `Browse...`, and `Open folder` controls.
+
+### Changed
+- **Internal Dashboard Visual Polish (`server/src/dashboard.html`):** refined the LAN admin dashboard with a neutral graphite dark ramp, hairline borders, unified KPI strip, sentence-case headings/labels, right-aligned `tabular-nums` numeric columns, inline SVG icons replacing emojis (`trash`, `alert`), nested radii, and removed radial background glow and colored box shadows while preserving the `#2979ff` accent and all functionality.
+
+### Planned (To Implement)
+- **Multi-file & folder sharing:** send entire folders or multiple selected files in a single session while preserving directory structure, bounded-RAM streaming, and SHA-256 verification.
+- **Future backlog:** optional `.drop` code file import/export, Multipath QUIC evaluation, strictly opt-in user-configured TURN support, mobile companion (iOS / Android), and optional Microsoft Store (MSIX) packaging.
+
+## [2.1.0] — 2026-12-16 (Fast Resume Verification, Server Diagnostics & GHCR Docker)
+
+### Added
+- **Prebuilt Multi-Arch Docker Image (`ghcr.io/ritolino/pearlink-server`):** added `image: ghcr.io/ritolino/pearlink-server:latest` in `docker-compose.yml` and `.github/workflows/docker-server.yml` (multi-arch `linux/amd64` + `linux/arm64` published automatically on `v*` tags) so existing deployments can update via `docker compose pull && docker compose up -d`.
+- **Dashboard Transfer Details, Deletion & Failure Diagnostics (`pearlink-server` + client `SelfHosted` telemetry):**
+  - Added partial byte/speed/duration reporting even when a transfer is cancelled or fails (`src/app/mod.rs`, `src/ffi.rs`, `src/network/rendezvous.rs`).
+  - Added distinct transfer outcome statuses in `StatsStore` and `server/src/dashboard.html`: **`OK`**, **`OK*`** (completed after resume, `resumed_from > 0`), **`CANCELLED`** (stopped by user/peer), and **`FAILED`**.
+  - Attached redacted diagnostic logs (`DiagnosticLog::export_text()`, free of IPs/ports/tokens/codes) from sender and/or receiver **only on failed transfers** (`!ok && !cancelled`), with inline preview and `.txt` download (`GET /api/logs/{id}/diag/{side}`) inside an expandable detail sub-row when clicking any transfer.
+  - Added per-entry log deletion (`DELETE /api/logs/{id}` + trash button) and `dd/mm/yy HH:mm:ss` local timestamp formatting in `server/src/dashboard.html`.
+
+### Changed
+- **Fast Parallel Resume Verification & Live Progress (Windows & macOS parity):** replaced per-chunk async prefix hashing with a `4 MiB` synchronous `spawn_blocking` reader (`hash_prefix_blocking`), added `ControlMsg::ResumeVerifying` so sender and receiver hash existing `.part` data in parallel instead of sequentially, and added a live `"Verifying existing data before resume..."` progress bar + byte counter on both peers.
+- **Partial Transfer Stats, Distinct Statuses & Error-Only Diagnostics (`pearlink-server` & Client):** updated `ClientMsg::ReportTransfer` (`TransferReportPayload` in `src/network/rendezvous.rs`, `src/app/mod.rs`, `src/ffi.rs`) and `pearlink-server` to report partial bytes/speed/duration on stop or failure, distinguish `OK` / `OK*` (resumed) / `CANCELLED` / `FAILED`, and attach redacted `DiagnosticLog::export_text()` only on real failures (`!ok && !cancelled`).
+
+### Fixed
+- **Single-Entry Transfer Accounting (`pearlink-server`):** linked sender and receiver `ReportTransfer` receipts with a shared `transfer_id` (`ConsumedReceipt`), merged paired reports into one `Sender → Receiver` row in `StatsStore` and `server/src/dashboard.html` so `Transfers` and `Total Volume` are no longer double-counted, and automatically coalesced legacy unpaired `transfers.jsonl` duplicates on startup (while keeping per-user `Sent` / `Received` stats accurate).
+- **Byte-Weighted Average Speed (`pearlink-server`):** switched global and per-user `avg_speed_mb_s` in `StatsStore` and `SecurityStore` to byte-weighted averages ignoring `< 1 MiB` transfers when larger transfers exist, so tiny files (e.g., a few KB) no longer skew sustained throughput stats.
+
 ## [2.0.0] — 2026-12-15 (Self-Hosted Rendezvous, Hardening & Icon V3)
 
 ### Added

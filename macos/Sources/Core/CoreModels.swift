@@ -64,6 +64,8 @@ struct AppConfigModel: Codable, Equatable, Sendable {
     var serverUrl: String
     var serverToken: String
     var autoAccept: Bool
+    var transferLogsEnabled: Bool
+    var logDir: String
 
     enum CodingKeys: String, CodingKey {
         case nickname
@@ -76,6 +78,8 @@ struct AppConfigModel: Codable, Equatable, Sendable {
         case serverUrl = "server_url"
         case serverToken = "server_token"
         case autoAccept = "auto_accept"
+        case transferLogsEnabled = "transfer_logs_enabled"
+        case logDir = "log_dir"
     }
 
     init(
@@ -88,7 +92,9 @@ struct AppConfigModel: Codable, Equatable, Sendable {
         connectionMode: ConnectionModeModel = .manual,
         serverUrl: String = "",
         serverToken: String = "",
-        autoAccept: Bool = false
+        autoAccept: Bool = false,
+        transferLogsEnabled: Bool = false,
+        logDir: String = ""
     ) {
         self.nickname = nickname
         self.downloadDir = downloadDir
@@ -100,6 +106,8 @@ struct AppConfigModel: Codable, Equatable, Sendable {
         self.serverUrl = serverUrl
         self.serverToken = serverToken
         self.autoAccept = autoAccept
+        self.transferLogsEnabled = transferLogsEnabled
+        self.logDir = logDir
     }
 
     init(from decoder: Decoder) throws {
@@ -114,6 +122,8 @@ struct AppConfigModel: Codable, Equatable, Sendable {
         self.serverUrl = try c.decodeIfPresent(String.self, forKey: .serverUrl) ?? ""
         self.serverToken = try c.decodeIfPresent(String.self, forKey: .serverToken) ?? ""
         self.autoAccept = try c.decodeIfPresent(Bool.self, forKey: .autoAccept) ?? false
+        self.transferLogsEnabled = try c.decodeIfPresent(Bool.self, forKey: .transferLogsEnabled) ?? false
+        self.logDir = try c.decodeIfPresent(String.self, forKey: .logDir) ?? ""
     }
 }
 
@@ -166,6 +176,8 @@ struct ActiveTransferState: Equatable, Sendable {
     var displayEtaSecs: Double
     var baselineInitialized: Bool = false
     let isSender: Bool
+    var verifyingDone: UInt64? = nil
+    var verifyingTotal: UInt64? = nil
 }
 
 enum TransferPhase: Equatable, Sendable {
@@ -194,6 +206,7 @@ enum CoreEvent: Decodable, Sendable {
         total: UInt64,
         isSender: Bool
     )
+    case verifyProgress(done: UInt64, total: UInt64)
     case progress(done: UInt64, total: UInt64)
     case remotePaused(paused: Bool)
     case finished(summary: TransferSummaryModel, isSender: Bool)
@@ -263,6 +276,11 @@ enum CoreEvent: Decodable, Sendable {
                 connKind: try c.decode(String.self, forKey: .connKind),
                 total: try c.decode(UInt64.self, forKey: .total),
                 isSender: try c.decode(Bool.self, forKey: .isSender)
+            )
+        case "VerifyProgress":
+            self = .verifyProgress(
+                done: try c.decode(UInt64.self, forKey: .done),
+                total: try c.decode(UInt64.self, forKey: .total)
             )
         case "Progress":
             self = .progress(

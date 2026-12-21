@@ -5,14 +5,14 @@ mod users;
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, Path as AxumPath, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{Html, IntoResponse};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use futures_util::{SinkExt, StreamExt};
 use rooms::{ClientMsg, RoomStore, ServerMsg};
 use serde::{Deserialize, Serialize};
-use stats::{StatsStore, StatsSummary, TransferLogEntry};
+use stats::{StatsStore, StatsSummary, TransferLogEntry, TransferReportInput};
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -143,6 +143,49 @@ async fn api_logs(State(state): State<AppState>) -> Json<Vec<TransferLogEntry>> 
         .map(|g| g.recent_logs(100))
         .unwrap_or_default();
     Json(logs)
+}
+
+async fn api_delete_log(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+) -> StatusCode {
+    let ok = state
+        .stats
+        .lock()
+        .map(|mut g| g.delete_entry(&id))
+        .unwrap_or(false);
+    if ok {
+        StatusCode::OK
+    } else {
+        StatusCode::NOT_FOUND
+    }
+}
+
+async fn api_download_diag(
+    State(state): State<AppState>,
+    AxumPath((id, side)): AxumPath<(String, String)>,
+) -> impl IntoResponse {
+    let text = state
+        .stats
+        .lock()
+        .ok()
+        .and_then(|g| g.get_diag_log(&id, &side).map(str::to_string));
+    match text {
+        Some(body) => {
+            let safe_side = if side == "receiver" { "receiver" } else { "sender" };
+            let disp = format!("attachment; filename=\"pearlink-diag-{safe_side}-{id}.txt\"");
+            (
+                StatusCode::OK,
+                [
+                    (header::CONTENT_TYPE, "text/plain; charset=utf-8".to_string()),
+                    (header::CONTENT_DISPOSITION, disp),
+                ],
+                body,
+            )
+                .into_response()
+        }
+        None => (StatusCode::NOT_FOUND, "Diagnostic log not available").into_response(),
+    }
 }
 
 async fn api_settings(
@@ -492,33 +535,45 @@ async fn handle_socket(
                 conn_kind,
                 ok,
                 receipt,
-                role,
+                role: _,
+                resumed,
+                cancelled,
+                total_bytes,
+                error_reason,
+                diag_log,
             } => {
-                let valid = receipt
+                let Some(consumed) = receipt
                     .as_deref()
-                    .is_some_and(|r| state.store.lock().unwrap().consume_receipt(r));
-                if !valid {
+                    .and_then(|r| state.store.lock().unwrap().consume_receipt(r))
+                else {
                     break;
-                }
+                };
+                let effective_role = consumed.expected_role;
                 let user_label = if let Some(ref uid) = user_id {
                     let mut sec = state.security.lock().unwrap();
-                    sec.record_user_transfer(uid, role.as_deref(), bytes, avg_mb_s, ok);
+                    sec.record_user_transfer(uid, Some(effective_role), bytes, avg_mb_s, ok);
                     sec.get_user_label(uid)
                 } else {
                     None
                 };
                 if let Ok(mut guard) = state.stats.lock() {
-                    guard.record_transfer(
+                    guard.record_transfer(TransferReportInput {
+                        transfer_id: Some(consumed.transfer_id),
                         ip,
                         bytes,
                         duration_secs,
                         avg_mb_s,
                         conn_kind,
                         ok,
-                        user_id.clone(),
+                        resumed,
+                        cancelled,
+                        total_bytes,
+                        error_reason,
+                        diag_log,
+                        user_id: user_id.clone(),
                         user_label,
-                        role,
-                    );
+                        role: effective_role,
+                    });
                 }
                 break;
             }
@@ -663,6 +718,8 @@ async fn main() {
                 .route("/dashboard", get(admin_dashboard))
                 .route("/api/stats", get(api_stats))
                 .route("/api/logs", get(api_logs))
+                .route("/api/logs/{id}", delete(api_delete_log))
+                .route("/api/logs/{id}/diag/{side}", get(api_download_diag))
                 .route("/api/settings", post(api_settings))
                 .route("/api/bans", get(api_bans))
                 .route("/api/bans/unban", post(api_unban_ip))

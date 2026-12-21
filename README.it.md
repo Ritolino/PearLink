@@ -9,7 +9,7 @@
 ![Engine](https://img.shields.io/badge/Engine-Rust%20%2B%20QUIC%20(quinn)%20%2B%20SwiftUI%20%2F%20egui-7B61FF)
 ![RAM](https://img.shields.io/badge/RAM%20Picco%20Trasferimento-~16%20MB-brightgreen)
 ![CPU](https://img.shields.io/badge/CPU%20a%20Riposo-0.0%25-brightgreen)
-[![Release](https://img.shields.io/badge/Release-v2.0.0-orange)](https://github.com/Ritolino/PearLink/releases/tag/v2.0.0)
+[![Release](https://img.shields.io/badge/Release-v2.1.1-orange)](https://github.com/Ritolino/PearLink/releases/tag/v2.1.1)
 [![License](https://img.shields.io/badge/Licenza-MIT%20%2F%20Apache--2.0-brightgreen.svg)](LICENSE-MIT)
 
 Un'applicazione desktop peer-to-peer **ultra-leggera, senza server e privacy-first** per Windows e macOS, scritta in Rust puro per trasferire file multi-gigabyte direttamente tra due computer su reti diverse. Progettata come alternativa minimalista, portabile e senza cloud ai servizi web di trasferimento, ai client Electron pesanti e ai tool con relay proprietari.
@@ -22,8 +22,8 @@ Un'applicazione desktop peer-to-peer **ultra-leggera, senza server e privacy-fir
 
 | Piattaforma | Hardware Supportato | Formato Pacchetto | Link Download |
 | :--- | :--- | :--- | :--- |
-| **🪟 Windows** | Windows 10 / 11 (64-bit) | Portable Standalone (.zip) | [**Scarica PearLink v2.0.0 (.zip)**](https://github.com/Ritolino/PearLink/releases/download/v2.0.0/PearLink-v2.0.0-win-x64.zip) |
-| **🍏 macOS** | Apple Silicon (M1 / M2 / M3 / M4 / M5) | Bundle Standalone (.zip) | [**Scarica PearLink v2.0.0 (.zip)**](https://github.com/Ritolino/PearLink/releases/download/v2.0.0/PearLink-v2.0.0-macOS.zip) |
+| **🪟 Windows** | Windows 10 / 11 (64-bit) | Portable Standalone (.zip) | [**Scarica PearLink v2.1.1 (.zip)**](https://github.com/Ritolino/PearLink/releases/download/v2.1.1/PearLink-v2.1.1-win-x64.zip) |
+| **🍏 macOS** | Apple Silicon (M1 / M2 / M3 / M4 / M5) | Bundle Standalone (.zip) | [**Scarica PearLink v2.1.1 (.zip)**](https://github.com/Ritolino/PearLink/releases/download/v2.1.1/PearLink-v2.1.1-macOS.zip) |
 
 *Scarica semplicemente il file `.zip`, estrai e avvia. Zero installer, zero servizi in background, zero configurazione richiesta.*
 
@@ -97,9 +97,9 @@ Poiché PearLink rifiuta di instradare silenziosamente i file attraverso server 
 Vuoi evitare di copiare e incollare i due codici lunghi `DLO1-` / `DLA1-`? Puoi avviare un tuo server leggero **`pearlink-server`** (~10 MB di RAM, zero database, zero persistenza su disco) e collegarti con gli amici usando un **codice a 6 cifre** (es. `482-915`).
 
 - **Solo signaling:** `pearlink-server` abbina la stanza a 6 cifre e inoltra l'handshake compresso via WebSocket. **Nessun byte dei file** passa mai dal server — il trasferimento resta al 100% P2P diretto su QUIC.
-- **Avvio rapido (Docker Compose):**
+- **Avvio rapido e aggiornamenti (Docker Compose / GHCR):**
   ```bash
-  docker compose up -d
+  docker compose pull && docker compose up -d
   ```
 - **Variabili d'ambiente:** `PEARLINK_PORT` (`8787`), `PEARLINK_TOKEN` (Pre-Shared Key opzionale, consigliata in `.env`), `PEARLINK_TTL_SECS` (`300`), `PEARLINK_MAX_ROOMS` (`256`), `PEARLINK_MAX_CONNECTIONS` (`10`), `PEARLINK_TRUST_CLOUDFLARE` (`true`), `PEARLINK_MAX_FAILED_ATTEMPTS` (`3`, ban permanente IP/token), `PEARLINK_STUN_ENABLED` (`false`), `PEARLINK_STUN_PORT` (`3478`), più statistiche/dashboard/gestione utenti opzionali solo su rete interna (`PEARLINK_LOG=false`, `PEARLINK_DASHBOARD=false`, `PEARLINK_USER_MANAGEMENT=false`, `PEARLINK_AUTO_SUSPEND_MULTI_IP=false`, `PEARLINK_ADMIN_PORT=8788`, `PEARLINK_LOG_RETENTION_DAYS=7`).
 - Esponilo dietro un reverse proxy TLS (Caddy, Nginx, Traefik, Cloudflare Tunnel) per usare `wss://`, oppure usa `ws://` direttamente in LAN / Tailscale, poi attiva **Connection Mode → Self-Hosted Server** nelle **Settings**. Consulta la [**Guida Self-Hosting**](docs/SELF_HOSTING.md) per `.env`, `read_only: true` + `./data:/data`, isolamento porte (`8787` vs `8788`), configurazione Cloudflare Tunnel e verifiche `curl`.
@@ -121,7 +121,7 @@ Vuoi evitare di copiare e incollare i due codici lunghi `DLO1-` / `DLA1-`? Puoi 
 
 Questo progetto è stato ideato, progettato e collaudato da [@Ritolino](https://github.com/Ritolino). Un ringraziamento speciale a **Natalowski** e **Robbo** per l'idea del nome **PearLink**.
 
-> **Trasparenza:** Non sono un ingegnere del software o un designer UI/UX professionista — sono un appassionato di tecnologia! Questa applicazione è stata architettata, scritta e rifinita attraverso pair programming uomo-AI utilizzando Google Antigravity potenziato da Gemini 3.8.
+> **Trasparenza:** Non sono un ingegnere del software o un designer UI/UX professionista — sono un appassionato di tecnologia! Questa applicazione è stata architettata, scritta e rifinita attraverso pair programming uomo-AI utilizzando Google Antigravity potenziato da Gemini 4.
 >
 > Il mio contributo principale è stato l'ideazione del concetto iniziale, il testing iterativo, il design UI/UX, la definizione delle funzionalità e la validazione sul campo su hardware Windows (inclusi trasferimenti P2P multi-gigabyte tra diversi ISP domestici, hole-punching UDP su QUIC, ripresa verificata su `.part` e documentazione bilingue completa).
 >

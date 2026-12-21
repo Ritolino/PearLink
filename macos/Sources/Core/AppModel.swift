@@ -241,6 +241,33 @@ final class AppModel {
         }
     }
 
+    func pickLogFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Select Folder"
+        if !config.logDir.isEmpty {
+            let currentURL = URL(fileURLWithPath: config.logDir)
+            if FileManager.default.fileExists(atPath: currentURL.path) {
+                panel.directoryURL = currentURL
+            }
+        }
+        if panel.runModal() == .OK, let url = panel.url {
+            config.logDir = url.path
+            saveConfig()
+            showToast("Log folder updated.")
+        }
+    }
+
+    func openLogFolder() {
+        guard !config.logDir.isEmpty else { return }
+        let url = URL(fileURLWithPath: config.logDir)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(url)
+    }
+
     func startGenerateOffer() {
         resetSession()
         withAnimation(PeraTheme.spring) {
@@ -433,8 +460,16 @@ final class AppModel {
                 )
             }
 
+        case .verifyProgress(let done, let total):
+            guard case .transferring(var state) = phase else { return }
+            state.verifyingDone = done
+            state.verifyingTotal = total
+            phase = .transferring(state)
+
         case .progress(let done, let total):
             guard case .transferring(var state) = phase else { return }
+            state.verifyingDone = nil
+            state.verifyingTotal = nil
             state.done = done
             state.total = total
             let now = Date()

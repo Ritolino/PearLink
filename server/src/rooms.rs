@@ -32,6 +32,16 @@ pub enum ClientMsg {
         receipt: Option<String>,
         #[serde(default)]
         role: Option<String>,
+        #[serde(default)]
+        resumed: bool,
+        #[serde(default)]
+        cancelled: bool,
+        #[serde(default)]
+        total_bytes: Option<u64>,
+        #[serde(default)]
+        error_reason: Option<String>,
+        #[serde(default)]
+        diag_log: Option<String>,
     },
 }
 
@@ -66,10 +76,22 @@ struct IpRateState {
     failed_joins: u32,
 }
 
+struct ReceiptMeta {
+    created_at: Instant,
+    transfer_id: String,
+    expected_role: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConsumedReceipt {
+    pub transfer_id: String,
+    pub expected_role: &'static str,
+}
+
 pub struct RoomStore {
     rooms: HashMap<String, Room>,
     ip_limits: HashMap<IpAddr, IpRateState>,
-    receipts: HashMap<String, Instant>,
+    receipts: HashMap<String, ReceiptMeta>,
     ttl: Duration,
     max_rooms: usize,
     max_failed_attempts: u32,
@@ -249,8 +271,9 @@ impl RoomStore {
         let Some(room) = self.rooms.remove(&code) else {
             return Err("Code expired or sender disconnected.");
         };
-        let sender_receipt = self.issue_receipt();
-        let recv_receipt = self.issue_receipt();
+        let transfer_id = generate_transfer_id().unwrap_or_else(|| code.clone());
+        let sender_receipt = self.issue_receipt(transfer_id.clone(), "send");
+        let recv_receipt = self.issue_receipt(transfer_id, "recv");
         if room
             .sender_tx
             .try_send(ServerMsg::PeerAnswer {
@@ -264,34 +287,46 @@ impl RoomStore {
         Ok(recv_receipt)
     }
 
-    fn issue_receipt(&mut self) -> Option<String> {
+    fn issue_receipt(&mut self, transfer_id: String, expected_role: &'static str) -> Option<String> {
         let mut buf = [0u8; 16];
         getrandom::fill(&mut buf).ok()?;
         let token: String = buf.iter().map(|b| format!("{b:02x}")).collect();
         if self.receipts.len() >= MAX_RECEIPTS {
             let now = Instant::now();
             self.receipts
-                .retain(|_, created| now.duration_since(*created) < RECEIPT_TTL);
+                .retain(|_, meta| now.duration_since(meta.created_at) < RECEIPT_TTL);
             if self.receipts.len() >= MAX_RECEIPTS {
                 if let Some(oldest_k) = self
                     .receipts
                     .iter()
-                    .min_by_key(|(_, t)| *t)
+                    .min_by_key(|(_, meta)| meta.created_at)
                     .map(|(k, _)| k.clone())
                 {
                     self.receipts.remove(&oldest_k);
                 }
             }
         }
-        self.receipts.insert(token.clone(), Instant::now());
+        self.receipts.insert(
+            token.clone(),
+            ReceiptMeta {
+                created_at: Instant::now(),
+                transfer_id,
+                expected_role,
+            },
+        );
         Some(token)
     }
 
-    pub fn consume_receipt(&mut self, receipt: &str) -> bool {
-        let Some(created) = self.receipts.remove(receipt) else {
-            return false;
-        };
-        created.elapsed() < RECEIPT_TTL
+    pub fn consume_receipt(&mut self, receipt: &str) -> Option<ConsumedReceipt> {
+        let meta = self.receipts.remove(receipt)?;
+        if meta.created_at.elapsed() < RECEIPT_TTL {
+            Some(ConsumedReceipt {
+                transfer_id: meta.transfer_id,
+                expected_role: meta.expected_role,
+            })
+        } else {
+            None
+        }
     }
 
     pub fn remove_room(&mut self, code: &str) {
@@ -306,7 +341,7 @@ impl RoomStore {
         self.ip_limits
             .retain(|_, state| now.duration_since(state.window_start) < Duration::from_secs(600));
         self.receipts
-            .retain(|_, created| now.duration_since(*created) < RECEIPT_TTL);
+            .retain(|_, meta| now.duration_since(meta.created_at) < RECEIPT_TTL);
     }
 
     pub fn active_count(&self) -> usize {
@@ -325,6 +360,12 @@ impl RoomStore {
         }
         Err("Unable to allocate unique room code.")
     }
+}
+
+fn generate_transfer_id() -> Option<String> {
+    let mut buf = [0u8; 16];
+    getrandom::fill(&mut buf).ok()?;
+    Some(buf.iter().map(|b| format!("{b:02x}")).collect())
 }
 
 #[cfg(test)]
@@ -368,10 +409,18 @@ mod tests {
             _ => panic!("unexpected server msg"),
         };
 
-        assert!(store.consume_receipt(&sender_receipt));
-        assert!(!store.consume_receipt(&sender_receipt));
-        assert!(store.consume_receipt(&recv_receipt));
-        assert!(!store.consume_receipt("fake-receipt"));
+        let c1 = store
+            .consume_receipt(&sender_receipt)
+            .expect("sender receipt consumed");
+        assert_eq!(c1.expected_role, "send");
+        assert!(store.consume_receipt(&sender_receipt).is_none());
+
+        let c2 = store
+            .consume_receipt(&recv_receipt)
+            .expect("receiver receipt consumed");
+        assert_eq!(c2.expected_role, "recv");
+        assert_eq!(c1.transfer_id, c2.transfer_id);
+        assert!(store.consume_receipt("fake-receipt").is_none());
     }
 
     #[test]

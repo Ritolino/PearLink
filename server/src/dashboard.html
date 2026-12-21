@@ -3,154 +3,207 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PearLink Server — Internal Dashboard</title>
+  <title>PearLink Server</title>
   <style>
     :root {
-      --bg: #070f1d;
-      --surface: rgba(17, 34, 61, 0.78);
-      --surface-solid: #11223d;
-      --well: #091324;
-      --border: rgba(255, 255, 255, 0.09);
-      --border-strong: rgba(255, 255, 255, 0.16);
-      --text: #e8eef8;
-      --muted: #9fb0c7;
+      --bg: #0f1115;
+      --surface: #15181e;
+      --surface-raised: #1c2028;
+      --well: #111419;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.14);
+      --text: #edf0f5;
+      --text-sec: #9aa3b2;
+      --text-muted: #6f7887;
       --accent: #2979ff;
       --accent-hover: #3b86ff;
-      --ok: #10b981;
-      --warn: #f59e0b;
-      --err: #ef4444;
+      --ok: #34d399;
+      --warn: #fbbf24;
+      --err: #f87171;
       --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-      --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif;
-      background:
-        radial-gradient(900px 420px at 18% -10%, rgba(41, 121, 255, 0.14), transparent 70%),
-        var(--bg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+      background: var(--bg);
       color: var(--text);
-      padding: 28px 20px;
+      padding: 24px;
       line-height: 1.5;
       min-height: 100vh;
     }
-    .wrap { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
-    header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+    .wrap { max-width: 1280px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+    header { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 16px; }
     h1 {
-      font-size: 22px; font-weight: 700; letter-spacing: -0.025em;
-      line-height: 1.15; font-optical-sizing: auto;
+      font-size: 20px; font-weight: 600; letter-spacing: -0.02em;
+      line-height: 1.2; color: var(--text);
     }
-    .sub { color: var(--muted); font-size: 13px; }
+    .sub { color: var(--text-sec); font-size: 13px; }
+    .muted { color: var(--text-muted); font-size: 12px; }
     .live-dot {
-      display: inline-block; width: 7px; height: 7px; border-radius: 50%;
-      background: var(--ok); margin-right: 7px; vertical-align: middle;
-      box-shadow: 0 0 8px rgba(16, 185, 129, 0.65);
+      display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+      background: var(--ok); margin-right: 8px; vertical-align: middle;
     }
+    .header-meta { display: flex; align-items: center; margin-top: 4px; }
     .tabs {
       display: inline-flex; width: fit-content; gap: 4px; padding: 4px;
-      background: var(--well); border: 1px solid var(--border); border-radius: 11px;
+      background: var(--well); border: 1px solid var(--border); border-radius: 10px;
     }
     .tab {
-      padding: 7px 15px; border-radius: 8px; border: 1px solid transparent;
-      background: transparent; color: var(--muted); font-weight: 600; cursor: pointer; font-size: 13px;
-      transition: background-color 160ms ease, color 160ms ease, transform 140ms var(--ease-out), box-shadow 160ms ease;
+      padding: 8px 16px; border-radius: 6px; border: 1px solid transparent;
+      background: transparent; color: var(--text-sec); font-weight: 500; cursor: pointer; font-size: 13px;
+      transition: background-color 150ms var(--ease-out), color 150ms var(--ease-out), border-color 150ms var(--ease-out), transform 120ms var(--ease-out);
     }
     .tab.active {
-      background: var(--accent); color: #fff;
-      box-shadow: 0 2px 8px rgba(41, 121, 255, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+      background: var(--surface-raised); color: var(--text);
+      border-color: var(--border-strong);
     }
-    .tab:active { transform: scale(0.97); }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; }
+    .tab:active { transform: scale(0.98); }
+
+    .kpi-strip {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    .kpi-cell {
+      padding: 20px;
+      border-right: 1px solid var(--border);
+      min-width: 0;
+    }
+    .kpi-cell:last-child { border-right: none; }
+    .kpi-cell.is-primary .kpi-val { color: var(--accent); }
+    @media (max-width: 840px) {
+      .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .kpi-cell { border-bottom: 1px solid var(--border); }
+      .kpi-cell:nth-child(even) { border-right: none; }
+      .kpi-cell:last-child { border-bottom: none; border-right: none; }
+    }
+
     .card {
       background: var(--surface);
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
       border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 18px 20px;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 24px rgba(0, 0, 0, 0.24);
+      border-radius: 12px;
+      padding: 20px;
     }
-    .kpi-label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; }
+    .card-head {
+      display: flex; justify-content: space-between; align-items: center;
+      flex-wrap: wrap; gap: 8px; margin-bottom: 12px;
+    }
+    .section-title { color: var(--text); font-size: 14px; font-weight: 500; }
+    .kpi-label { color: var(--text-sec); font-size: 13px; font-weight: 400; }
     .kpi-val {
-      font-size: 28px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15;
-      margin-top: 6px; color: var(--text); font-variant-numeric: tabular-nums;
+      font-size: 24px; font-weight: 500; letter-spacing: -0.02em; line-height: 1.2;
+      margin-top: 8px; color: var(--text); font-variant-numeric: tabular-nums;
     }
-    .controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     input[type="number"], input[type="text"] {
-      padding: 7px 10px; border-radius: 8px;
+      height: 36px; padding: 0 12px; border-radius: 8px;
       border: 1px solid var(--border); background: var(--well); color: var(--text); font-size: 13px;
-      transition: border-color 150ms ease, box-shadow 150ms ease;
+      transition: border-color 150ms var(--ease-out);
     }
-    input[type="number"] { width: 84px; font-variant-numeric: tabular-nums; }
-    input[type="number"]:focus-visible, input[type="text"]:focus-visible, button:focus-visible, .tab:focus-visible {
-      outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(41, 121, 255, 0.3);
+    input[type="number"] { width: 80px; font-variant-numeric: tabular-nums; }
+    input[type="number"]:focus-visible,
+    input[type="text"]:focus-visible,
+    button:focus-visible,
+    .tab:focus-visible,
+    a.link-btn:focus-visible {
+      outline: 2px solid var(--accent); outline-offset: 2px;
     }
     button {
-      padding: 7px 13px; border-radius: 8px; border: 1px solid transparent;
-      background: var(--accent); color: #f5f8ff; font-weight: 600; cursor: pointer; font-size: 13px;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
-      transition: transform 140ms var(--ease-out), background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+      height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid transparent;
+      background: var(--accent); color: #f5f8ff; font-weight: 500; cursor: pointer; font-size: 13px;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      transition: transform 120ms var(--ease-out), background-color 150ms var(--ease-out), border-color 150ms var(--ease-out), color 150ms var(--ease-out);
     }
-    button:active { transform: scale(0.97); }
-    button.sec { background: var(--well); border-color: var(--border); color: var(--text); box-shadow: none; }
-    button.warn { background: rgba(245, 158, 11, 0.18); color: var(--warn); border-color: rgba(245, 158, 11, 0.35); box-shadow: none; }
-    button.err { background: rgba(239, 68, 68, 0.18); color: var(--err); border-color: rgba(239, 68, 68, 0.35); box-shadow: none; }
-    button.ok { background: rgba(16, 185, 129, 0.18); color: var(--ok); border-color: rgba(16, 185, 129, 0.35); box-shadow: none; }
+    button:active { transform: scale(0.98); }
+    button.sm { height: 32px; padding: 0 12px; font-size: 12px; }
+    button.icon-btn { width: 32px; height: 32px; padding: 0; }
+    button.sec { background: transparent; border-color: var(--border); color: var(--text-sec); }
+    button.warn { background: rgba(251, 191, 36, 0.1); color: var(--warn); border-color: rgba(251, 191, 36, 0.24); }
+    button.err { background: rgba(248, 113, 113, 0.1); color: var(--err); border-color: rgba(248, 113, 113, 0.24); }
+    button.ok { background: rgba(52, 211, 153, 0.1); color: var(--ok); border-color: rgba(52, 211, 153, 0.24); }
+    a.link-btn {
+      height: 32px; padding: 0 12px; border-radius: 8px;
+      border: 1px solid var(--border); color: var(--text); text-decoration: none;
+      font-size: 12px; font-weight: 500; display: inline-flex; align-items: center;
+      transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out);
+    }
+
+    .table-wrap { overflow-x: auto; margin: 0 -4px; padding: 0 4px; }
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th, td { text-align: left; padding: 10px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
-    td { font-variant-numeric: tabular-nums; }
-    tbody tr { transition: background-color 140ms ease; }
+    th, td { text-align: left; padding: 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    th.act, td.act { text-align: right; width: 48px; }
+    td { font-variant-numeric: tabular-nums; color: var(--text); }
+    tbody tr { transition: background-color 140ms var(--ease-out); }
     tbody tr:last-child td { border-bottom: none; }
-    th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; }
-    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
-    .badge.ok { background: rgba(16, 185, 129, 0.16); color: var(--ok); }
-    .badge.warn { background: rgba(245, 158, 11, 0.16); color: var(--warn); }
-    .badge.err { background: rgba(239, 68, 68, 0.16); color: var(--err); }
+    tbody tr.detail-row { background: var(--well); }
+    tbody tr.detail-row td { padding: 12px 16px; }
+    th { color: var(--text-muted); font-size: 12px; font-weight: 500; white-space: nowrap; }
+
+    .badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 8px; border-radius: 6px; font-size: 12px; font-weight: 500; line-height: 1;
+      border: 1px solid transparent;
+    }
+    .badge.ok { background: rgba(52, 211, 153, 0.1); color: var(--ok); border-color: rgba(52, 211, 153, 0.2); }
+    .badge.warn { background: rgba(251, 191, 36, 0.1); color: var(--warn); border-color: rgba(251, 191, 36, 0.2); }
+    .badge.err { background: rgba(248, 113, 113, 0.1); color: var(--err); border-color: rgba(248, 113, 113, 0.2); }
+    .peer-arrow { color: var(--text-muted); margin: 0 8px; }
     .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-variant-numeric: tabular-nums; }
     .msg { font-size: 12px; color: var(--ok); }
     .hidden { display: none !important; }
+    .stack { display: flex; flex-direction: column; gap: 20px; }
     .token-box {
-      margin-top: 12px; padding: 12px 14px; border-radius: 10px;
-      background: var(--well); border: 1px solid var(--ok);
+      margin-top: 12px; padding: 12px 16px; border-radius: 8px;
+      background: var(--well); border: 1px solid rgba(52, 211, 153, 0.35);
       display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
-      opacity: 1; transform: scale(1);
-      transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out);
-      @starting-style { opacity: 0; transform: scale(0.97); }
+      opacity: 1; transform: translateY(0);
+      transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out);
+      @starting-style { opacity: 0; transform: translateY(4px); }
     }
-    .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    .diag-pre {
+      margin: 8px 0 0; padding: 12px; border-radius: 8px;
+      background: var(--bg); border: 1px solid var(--border);
+      overflow-x: auto; font-size: 12px; line-height: 1.5; white-space: pre-wrap; color: var(--text-sec);
+    }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .icon { width: 16px; height: 16px; flex-shrink: 0; display: block; }
+
     .switch { position: relative; display: inline-block; width: 40px; height: 22px; flex-shrink: 0; }
     .switch input { opacity: 0; width: 0; height: 0; position: absolute; }
     .slider {
       position: absolute; cursor: pointer; inset: 0;
-      background: rgba(148, 163, 184, 0.24); border: 1px solid rgba(255, 255, 255, 0.14);
-      border-radius: 999px;
-      transition: background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+      background: rgba(255, 255, 255, 0.1); border: 1px solid var(--border-strong);
+      border-radius: 11px;
+      transition: background-color 160ms var(--ease-out), border-color 160ms var(--ease-out);
     }
     .slider::before {
       content: ""; position: absolute; height: 16px; width: 16px; left: 2px; top: 2px;
-      background: #fff; border-radius: 50%; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
-      transition: transform 220ms var(--ease-spring), width 160ms var(--ease-out);
+      background: var(--text); border-radius: 50%;
+      transition: transform 180ms var(--ease-out);
     }
     .switch input:checked + .slider {
-      background: var(--accent); border-color: rgba(255, 255, 255, 0.22);
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 0 12px rgba(41, 121, 255, 0.35);
+      background: var(--accent); border-color: var(--accent);
     }
-    .switch input:checked + .slider::before { transform: translateX(18px); }
-    .switch input:focus-visible + .slider { box-shadow: 0 0 0 3px rgba(41, 121, 255, 0.35); }
+    .switch input:checked + .slider::before { transform: translateX(18px); background: #fff; }
+    .switch input:focus-visible + .slider { outline: 2px solid var(--accent); outline-offset: 2px; }
+
     @media (hover: hover) and (pointer: fine) {
       button:hover { background: var(--accent-hover); }
-      button.sec:hover { background: rgba(255, 255, 255, 0.06); border-color: var(--border-strong); }
-      button.warn:hover { background: rgba(245, 158, 11, 0.26); }
-      button.err:hover { background: rgba(239, 68, 68, 0.26); }
-      button.ok:hover { background: rgba(16, 185, 129, 0.26); }
+      button.sec:hover { background: var(--surface-raised); border-color: var(--border-strong); color: var(--text); }
+      button.err-hover:hover { color: var(--err); border-color: rgba(248, 113, 113, 0.35); background: rgba(248, 113, 113, 0.08); }
+      button.warn:hover { background: rgba(251, 191, 36, 0.16); }
+      button.err:hover { background: rgba(248, 113, 113, 0.16); }
+      button.ok:hover { background: rgba(52, 211, 153, 0.16); }
+      a.link-btn:hover { background: var(--surface-raised); border-color: var(--border-strong); }
       .tab:not(.active):hover { color: var(--text); background: rgba(255, 255, 255, 0.04); }
-      tbody tr:hover { background: rgba(255, 255, 255, 0.025); }
+      tbody tr.clickable:hover { background: rgba(255, 255, 255, 0.03); }
     }
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { transition-duration: 0.01ms !important; }
-      .token-box { transition: opacity 150ms ease !important; transform: none !important; }
-    }
-    @media (prefers-reduced-transparency: reduce) {
-      .card { background: var(--surface-solid); backdrop-filter: none; -webkit-backdrop-filter: none; }
     }
   </style>
 </head>
@@ -158,43 +211,44 @@
   <div class="wrap">
     <header>
       <div>
-        <h1>PearLink Server — Internal Dashboard</h1>
-        <div class="sub"><span class="live-dot"></span>Local network only • Signaling, security &amp; opt-in transfer statistics</div>
+        <h1>PearLink Server</h1>
+        <div class="sub header-meta"><span class="live-dot" aria-hidden="true"></span>Local network only · Signaling, security and opt-in transfer statistics</div>
       </div>
       <div class="controls">
-        <label class="sub" for="ret">Log retention (days):</label>
+        <label class="sub" for="ret">Retention (days)</label>
         <input id="ret" type="number" min="1" max="365" value="7" />
         <button onclick="saveSettings()">Save</button>
         <span id="status" class="msg"></span>
       </div>
     </header>
 
-    <div class="tabs">
-      <button id="tab-btn-overview" class="tab active" onclick="showTab('overview')">Overview &amp; Logs</button>
-      <button id="tab-btn-users" class="tab hidden" onclick="showTab('users')">Users &amp; Tokens</button>
+    <div class="tabs" role="tablist">
+      <button id="tab-btn-overview" class="tab active" role="tab" onclick="showTab('overview')">Overview &amp; Logs</button>
+      <button id="tab-btn-users" class="tab hidden" role="tab" onclick="showTab('users')">Users &amp; Tokens</button>
     </div>
 
-    <div id="tab-overview" style="display:flex;flex-direction:column;gap:20px;">
-      <div class="grid">
-        <div class="card"><div class="kpi-label">Active Rooms</div><div class="kpi-val" id="k-rooms">0</div></div>
-        <div class="card"><div class="kpi-label">Transfers</div><div class="kpi-val" id="k-count">0</div></div>
-        <div class="card"><div class="kpi-label">Total Volume</div><div class="kpi-val" id="k-bytes">0 B</div></div>
-        <div class="card"><div class="kpi-label">Avg Speed</div><div class="kpi-val" id="k-speed">0 MB/s</div></div>
-        <div class="card"><div class="kpi-label">Banned IPs</div><div class="kpi-val" id="k-bans">0</div></div>
+    <div id="tab-overview" class="stack">
+      <div class="kpi-strip">
+        <div class="kpi-cell"><div class="kpi-label">Active rooms</div><div class="kpi-val" id="k-rooms">0</div></div>
+        <div class="kpi-cell"><div class="kpi-label">Transfers</div><div class="kpi-val" id="k-count">0</div></div>
+        <div class="kpi-cell"><div class="kpi-label">Total volume</div><div class="kpi-val" id="k-bytes">0 B</div></div>
+        <div class="kpi-cell is-primary"><div class="kpi-label">Average speed</div><div class="kpi-val" id="k-speed">0.00 MB/s</div></div>
+        <div class="kpi-cell"><div class="kpi-label">Banned IPs</div><div class="kpi-val" id="k-bans">0</div></div>
       </div>
 
       <div class="card">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-          <span class="kpi-label">Permanently Banned IPs (3+ failed attempts)</span>
+        <div class="card-head">
+          <span class="section-title">Permanently banned IPs</span>
+          <span class="muted">Locked after 3+ failed pairing attempts</span>
         </div>
-        <div style="overflow-x:auto;">
+        <div class="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>IP Address</th>
+                <th>IP address</th>
                 <th>Reason</th>
-                <th>Banned At (UTC)</th>
-                <th>Action</th>
+                <th>Banned at (UTC)</th>
+                <th class="act">Action</th>
               </tr>
             </thead>
             <tbody id="ban-rows"></tbody>
@@ -203,22 +257,22 @@
       </div>
 
       <div class="card">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-          <span class="kpi-label">Recent Transfers</span>
-          <span class="sub" id="k-last">No transfers recorded yet</span>
+        <div class="card-head">
+          <span class="section-title">Recent transfers</span>
+          <span class="muted mono" id="k-last">No transfers recorded yet</span>
         </div>
-        <div style="overflow-x:auto;">
+        <div class="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>Time (UTC)</th>
-                <th>User / IP</th>
-                <th>Role</th>
+                <th>Time</th>
+                <th>Transfer (sender → receiver)</th>
                 <th>Connection</th>
-                <th>Size</th>
-                <th>Avg Speed</th>
-                <th>Duration</th>
+                <th class="num">Size</th>
+                <th class="num">Avg speed</th>
+                <th class="num">Duration</th>
                 <th>Status</th>
+                <th class="act"></th>
               </tr>
             </thead>
             <tbody id="rows"></tbody>
@@ -227,44 +281,44 @@
       </div>
     </div>
 
-    <div id="tab-users" class="hidden" style="display:flex;flex-direction:column;gap:20px;">
+    <div id="tab-users" class="hidden stack">
       <div class="card">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
           <div class="controls">
-            <input id="new-user-label" type="text" placeholder="Friend name (optional, e.g. Marco)" style="width:240px;" />
-            <button onclick="createUser()">+ Generate Friend Token</button>
+            <input id="new-user-label" type="text" placeholder="Friend name (optional)" style="width:240px;" />
+            <button onclick="createUser()">Generate friend token</button>
           </div>
           <label class="controls sub" style="cursor:pointer;">
             <span class="switch">
               <input id="auto-suspend" type="checkbox" onchange="toggleAutoSuspend(this.checked)" />
               <span class="slider"></span>
             </span>
-            Auto-suspend token on multi-IP anomaly (2+ concurrent or 3+ in 24h)
+            Auto-suspend on multi-IP anomaly (2+ concurrent or 3+ in 24h)
           </label>
         </div>
         <div id="new-token-box" class="token-box hidden">
           <div>
-            <div class="sub">Copy this token now (it will never be shown again):</div>
-            <div id="new-token-val" class="mono" style="font-size:13px;word-break:break-all;margin-top:2px;"></div>
+            <div class="sub">Copy this token now (it will not be shown again)</div>
+            <div id="new-token-val" class="mono" style="font-size:13px;word-break:break-all;margin-top:4px;"></div>
           </div>
-          <button id="copy-tok-btn" class="ok" onclick="copyNewToken()">Copy Token</button>
+          <button id="copy-tok-btn" class="ok sm" onclick="copyNewToken()">Copy token</button>
         </div>
       </div>
 
       <div class="card">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-          <span class="kpi-label">Managed Users</span>
-          <span class="sub">Identity bound to Friend Token (resilient to home IP changes)</span>
+        <div class="card-head">
+          <span class="section-title">Managed users</span>
+          <span class="muted">Identity bound to friend token (resilient to home IP changes)</span>
         </div>
-        <div style="overflow-x:auto;">
+        <div class="table-wrap">
           <table>
             <thead>
               <tr>
                 <th>Name</th>
-                <th>Status &amp; Alerts</th>
-                <th>Last IP (24h IPs)</th>
-                <th>Sent / Received</th>
-                <th>Transfers / Avg</th>
+                <th>Status</th>
+                <th>Last IP (24h)</th>
+                <th class="num">Sent / received</th>
+                <th class="num">Transfers / avg</th>
                 <th>Actions</th>
               </tr>
             </thead>
@@ -276,17 +330,58 @@
   </div>
 
   <script>
+    const ICON_TRASH = '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>';
+    const ICON_ALERT = '<svg class="icon" style="width:14px;height:14px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>';
+
     let currentTab = "overview";
     let userMgmtEnabled = false;
+    const expandedIds = new Set();
+    const openDiagViews = new Set();
 
     function esc(s) {
       return String(s ?? "").replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+    function fmtDateTime(tsUnix, isoFallback) {
+      if (tsUnix) {
+        const d = new Date(tsUnix * 1000);
+        const pad = n => String(n).padStart(2, "0");
+        return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${String(d.getFullYear()).slice(-2)} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+      }
+      return isoFallback || "—";
     }
     function fmtBytes(b) {
       if (b >= 1073741824) return (b / 1073741824).toFixed(2) + " GB";
       if (b >= 1048576) return (b / 1048576).toFixed(2) + " MB";
       if (b >= 1024) return (b / 1024).toFixed(1) + " KB";
       return b + " B";
+    }
+    function fmtPeer(label, ip) {
+      if (label && ip) return `<span style="font-weight:500;">${esc(label)}</span> <span class="mono muted">(${esc(ip)})</span>`;
+      if (label) return `<span style="font-weight:500;">${esc(label)}</span>`;
+      if (ip) return `<span class="mono">${esc(ip)}</span>`;
+      return `<span class="muted">—</span>`;
+    }
+    function statusBadge(e) {
+      const st = e.status || (e.ok ? "ok" : "failed");
+      if (st === "resumed") return `<span class="badge ok" title="Resumed transfer completed">OK*</span>`;
+      if (st === "ok") return `<span class="badge ok">OK</span>`;
+      if (st === "cancelled") return `<span class="badge warn">Cancelled</span>`;
+      return `<span class="badge err">Failed</span>`;
+    }
+    function toggleDetail(id) {
+      if (expandedIds.has(id)) expandedIds.delete(id);
+      else expandedIds.add(id);
+      refresh();
+    }
+    function toggleDiagPreview(key) {
+      if (openDiagViews.has(key)) openDiagViews.delete(key);
+      else openDiagViews.add(key);
+      refresh();
+    }
+    async function deleteLog(id) {
+      await fetch(`/api/logs/${encodeURIComponent(id)}`, { method: "DELETE" });
+      expandedIds.delete(id);
+      refresh();
     }
     function showTab(tab) {
       currentTab = tab;
@@ -316,7 +411,10 @@
         document.getElementById("k-bytes").textContent = fmtBytes(s.bytes_total);
         document.getElementById("k-speed").textContent = s.avg_speed_mb_s.toFixed(2) + " MB/s";
         document.getElementById("k-bans").textContent = s.banned_ips_count;
-        document.getElementById("k-last").textContent = s.last_transfer_at ? ("Last: " + s.last_transfer_at) : "No transfers recorded yet";
+        const latestLog = logs.length ? logs[0] : null;
+        document.getElementById("k-last").textContent = latestLog
+          ? ("Last: " + fmtDateTime(latestLog.ts_unix, latestLog.ts_iso))
+          : (s.last_transfer_at ? ("Last: " + s.last_transfer_at) : "No transfers recorded yet");
         if (document.activeElement.id !== "ret") {
           document.getElementById("ret").value = s.retention_days;
         }
@@ -327,22 +425,71 @@
             <td class="mono">${esc(b.ip)}</td>
             <td>${esc(b.reason)}</td>
             <td class="mono">${esc(b.banned_at_iso)}</td>
-            <td><button class="ok" onclick="unbanIp('${esc(b.ip)}')">Unblock</button></td>
+            <td class="act"><button class="ok sm" onclick="unbanIp('${esc(b.ip)}')">Unblock</button></td>
           </tr>
-        `).join("") || '<tr><td colspan="4" class="sub">No banned IPs.</td></tr>';
+        `).join("") || '<tr><td colspan="4" class="muted">No banned IPs</td></tr>';
 
-        document.getElementById("rows").innerHTML = logs.map(e => `
-          <tr>
-            <td class="mono">${esc(e.ts_iso)}</td>
-            <td>${e.user_label ? `<strong>${esc(e.user_label)}</strong> <span class="mono sub">(${esc(e.client_ip)})</span>` : `<span class="mono">${esc(e.client_ip)}</span>`}</td>
-            <td>${esc(e.role || "-")}</td>
-            <td>${esc(e.conn_kind)}</td>
-            <td>${fmtBytes(e.bytes)}</td>
-            <td>${e.avg_mb_s.toFixed(2)} MB/s</td>
-            <td>${e.duration_secs.toFixed(1)} s</td>
-            <td><span class="badge ${e.ok ? 'ok' : 'err'}">${e.ok ? 'OK' : 'FAILED'}</span></td>
+        document.getElementById("rows").innerHTML = logs.map((e, idx) => {
+          const rowId = e.id || e.transfer_id || `log-${e.ts_unix}-${idx}`;
+          const sLabel = e.sender_label ?? (e.role !== "recv" ? e.user_label : null);
+          const sIp = e.sender_ip ?? (e.role !== "recv" ? e.client_ip : null);
+          const rLabel = e.receiver_label ?? (e.role === "recv" ? e.user_label : null);
+          const rIp = e.receiver_ip ?? (e.role === "recv" ? e.client_ip : null);
+          const isOpen = expandedIds.has(rowId);
+          const st = e.status || (e.ok ? "ok" : "failed");
+          const sizeLabel = (e.total_bytes && e.total_bytes > e.bytes)
+            ? `${fmtBytes(e.bytes)} <span class="muted">/ ${fmtBytes(e.total_bytes)}</span>`
+            : fmtBytes(e.bytes);
+          let detailRow = "";
+          if (isOpen) {
+            const stText = st === "resumed" ? "Completed after resume (OK*)"
+              : st === "ok" ? "Completed cleanly (OK)"
+              : st === "cancelled" ? "Stopped / cancelled"
+              : `Failed${e.error_reason ? ": " + esc(e.error_reason) : ""}`;
+            const sKey = `${rowId}:sender`;
+            const rKey = `${rowId}:receiver`;
+            const diagBtns = [];
+            if (e.sender_diag_log) {
+              diagBtns.push(`<button class="sec sm" onclick="event.stopPropagation(); toggleDiagPreview('${esc(sKey)}')">View sender log</button>`);
+              diagBtns.push(`<a class="link-btn" href="/api/logs/${encodeURIComponent(rowId)}/diag/sender" onclick="event.stopPropagation()">Download sender .txt</a>`);
+            }
+            if (e.receiver_diag_log) {
+              diagBtns.push(`<button class="sec sm" onclick="event.stopPropagation(); toggleDiagPreview('${esc(rKey)}')">View receiver log</button>`);
+              diagBtns.push(`<a class="link-btn" href="/api/logs/${encodeURIComponent(rowId)}/diag/receiver" onclick="event.stopPropagation()">Download receiver .txt</a>`);
+            }
+            const diagPre = [];
+            if (e.sender_diag_log && openDiagViews.has(sKey)) {
+              diagPre.push(`<div class="muted" style="margin-top:12px;">Sender diagnostics (redacted)</div><pre class="mono diag-pre">${esc(e.sender_diag_log)}</pre>`);
+            }
+            if (e.receiver_diag_log && openDiagViews.has(rKey)) {
+              diagPre.push(`<div class="muted" style="margin-top:12px;">Receiver diagnostics (redacted)</div><pre class="mono diag-pre">${esc(e.receiver_diag_log)}</pre>`);
+            }
+            detailRow = `
+              <tr class="detail-row">
+                <td colspan="8">
+                  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+                    <div class="sub"><span style="color:var(--text);font-weight:500;">Outcome:</span> ${stText} · <span style="color:var(--text);font-weight:500;">Transferred:</span> ${sizeLabel}</div>
+                    <div class="actions">${diagBtns.join("")}</div>
+                  </div>
+                  ${diagPre.join("")}
+                </td>
+              </tr>
+            `;
+          }
+          return `
+          <tr class="clickable" style="cursor:pointer;" onclick="toggleDetail('${esc(rowId)}')">
+            <td class="mono" style="white-space:nowrap;">${esc(fmtDateTime(e.ts_unix, e.ts_iso))}</td>
+            <td>${fmtPeer(sLabel, sIp)}<span class="peer-arrow">→</span>${fmtPeer(rLabel, rIp)}</td>
+            <td class="sub">${esc(e.conn_kind)}</td>
+            <td class="num">${sizeLabel}</td>
+            <td class="num">${e.avg_mb_s.toFixed(2)} MB/s</td>
+            <td class="num">${e.duration_secs.toFixed(1)} s</td>
+            <td>${statusBadge(e)}</td>
+            <td class="act"><button class="sec icon-btn err-hover" title="Delete log" aria-label="Delete log" onclick="event.stopPropagation(); deleteLog('${esc(rowId)}')">${ICON_TRASH}</button></td>
           </tr>
-        `).join("") || '<tr><td colspan="8" class="sub">No entries in retention window.</td></tr>';
+          ${detailRow}
+        `;
+        }).join("") || '<tr><td colspan="8" class="muted">No entries in retention window</td></tr>';
 
         if (userMgmtEnabled && currentTab === "users") {
           const uRes = await fetch("/api/users");
@@ -350,40 +497,41 @@
             const users = await uRes.json();
             document.getElementById("user-rows").innerHTML = users.map(u => {
               const stClass = u.status === "active" ? "ok" : (u.status === "suspended" ? "warn" : "err");
-              const alertHtml = u.anomaly_warning ? `<div class="badge warn" style="margin-top:4px;">⚠ ${esc(u.anomaly_warning)}</div>` : "";
+              const stLabel = u.status.charAt(0).toUpperCase() + u.status.slice(1);
+              const alertHtml = u.anomaly_warning ? `<div class="badge warn" style="margin-top:4px;">${ICON_ALERT}${esc(u.anomaly_warning)}</div>` : "";
               const toggleBtn = u.status === "active"
-                ? `<button class="warn" onclick="setUserStatus('${esc(u.id)}','suspended')">Suspend</button>`
-                : `<button class="ok" onclick="setUserStatus('${esc(u.id)}','active')">Activate</button>`;
+                ? `<button class="warn sm" onclick="setUserStatus('${esc(u.id)}','suspended')">Suspend</button>`
+                : `<button class="ok sm" onclick="setUserStatus('${esc(u.id)}','active')">Activate</button>`;
               const banBtn = u.status !== "banned"
-                ? `<button class="err" onclick="setUserStatus('${esc(u.id)}','banned')">Ban</button>`
+                ? `<button class="err sm" onclick="setUserStatus('${esc(u.id)}','banned')">Ban</button>`
                 : "";
               return `
                 <tr>
                   <td>
-                    <strong>${esc(u.label)}</strong>
-                    <div class="mono sub">${esc(u.token_prefix)}…</div>
+                    <div style="font-weight:500;">${esc(u.label)}</div>
+                    <div class="mono muted">${esc(u.token_prefix)}…</div>
                   </td>
                   <td>
-                    <span class="badge ${stClass}">${esc(u.status.toUpperCase())}</span>
+                    <span class="badge ${stClass}">${esc(stLabel)}</span>
                     ${alertHtml}
                   </td>
                   <td>
-                    <span class="mono">${esc(u.last_ip || "—")}</span>
-                    <div class="sub">${u.recent_ip_count} IP(s) / 24h • ${u.active_ip_count} active</div>
+                    <div class="mono">${esc(u.last_ip || "—")}</div>
+                    <div class="muted">${u.recent_ip_count} IP(s) / 24h · ${u.active_ip_count} active</div>
                   </td>
-                  <td>↑ ${fmtBytes(u.bytes_sent)}<br/><span class="sub">↓ ${fmtBytes(u.bytes_received)}</span></td>
-                  <td>${u.transfers_count} • ${u.avg_speed_mb_s.toFixed(2)} MB/s</td>
+                  <td class="num">↑ ${fmtBytes(u.bytes_sent)}<div class="muted">↓ ${fmtBytes(u.bytes_received)}</div></td>
+                  <td class="num">${u.transfers_count} · ${u.avg_speed_mb_s.toFixed(2)} MB/s</td>
                   <td>
                     <div class="actions">
-                      <button class="sec" onclick="renameUser('${esc(u.id)}','${esc(u.label)}')">Rename</button>
+                      <button class="sec sm" onclick="renameUser('${esc(u.id)}','${esc(u.label)}')">Rename</button>
                       ${toggleBtn}
                       ${banBtn}
-                      <button class="sec" onclick="deleteUser('${esc(u.id)}')">Delete</button>
+                      <button class="sec sm err-hover" onclick="deleteUser('${esc(u.id)}')">Delete</button>
                     </div>
                   </td>
                 </tr>
               `;
-            }).join("") || '<tr><td colspan="6" class="sub">No friend tokens created yet.</td></tr>';
+            }).join("") || '<tr><td colspan="6" class="muted">No friend tokens created yet</td></tr>';
           }
         }
       } catch (e) {}
@@ -456,8 +604,8 @@
         document.body.removeChild(ta);
       }
       if (btn) {
-        btn.textContent = ok ? "Copied!" : "Copy failed";
-        setTimeout(() => { btn.textContent = "Copy Token"; }, 1500);
+        btn.textContent = ok ? "Copied" : "Copy failed";
+        setTimeout(() => { btn.textContent = "Copy token"; }, 1500);
       }
     }
 

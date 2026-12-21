@@ -78,7 +78,11 @@ pub struct UserPublicView {
 pub enum AuthOutcome {
     Master,
     Open,
-    User { id: String, label: String },
+    User {
+        id: String,
+        #[allow(dead_code)]
+        label: String,
+    },
     Rejected(StatusCode, &'static str),
 }
 
@@ -359,16 +363,25 @@ impl SecurityStore {
         let Some(u) = self.users.iter_mut().find(|u| u.id == user_id) else {
             return;
         };
+        let prev_bytes = u.bytes_sent.saturating_add(u.bytes_received);
         if role == Some("recv") {
             u.bytes_received = u.bytes_received.saturating_add(bytes);
         } else {
             u.bytes_sent = u.bytes_sent.saturating_add(bytes);
         }
         u.transfers_count = u.transfers_count.saturating_add(1);
-        if ok && avg_mb_s > 0.0 {
-            let n = u.transfers_count as f64;
-            let prev = u.avg_speed_mb_s * (n - 1.0);
-            u.avg_speed_mb_s = (((prev + avg_mb_s) / n) * 100.0).round() / 100.0;
+        const MIN_USER_SPEED_BYTES: u64 = 1024 * 1024; // 1 MiB
+        if ok && avg_mb_s > 0.0 && (bytes >= MIN_USER_SPEED_BYTES || u.avg_speed_mb_s == 0.0) {
+            let w_prev = if u.avg_speed_mb_s > 0.0 {
+                prev_bytes as f64
+            } else {
+                0.0
+            };
+            let w_new = bytes.max(1) as f64;
+            u.avg_speed_mb_s =
+                (((u.avg_speed_mb_s * w_prev + avg_mb_s * w_new) / (w_prev + w_new)) * 100.0)
+                    .round()
+                    / 100.0;
         }
         self.save_users();
     }

@@ -9,7 +9,7 @@ COME RICEVERE (quando ti inviano un file o un test):
 6. Il programma copia da solo il tuo codice di risposta: incollalo in chat e invialo.
 7. Quando appare il codice di verifica (tipo 4F-92-AC), leggetelo a voce: deve essere uguale su entrambi i PC.
 8. Per i file veri: accetta scrivendo s e premendo Invio. Il file finisce nella cartella Ricevuti accanto al programma.
-9. Alla fine nella cartella compare un file report-...txt: mandalo all'altro su WhatsApp.
+9. Alla fine nella cartella compare un file report-...txt: mandalo all'altro peer.
 10. Premi Invio per chiudere.
 
 COME INVIARE (quando tocchera a te inviare il test di velocita):

@@ -1,5 +1,6 @@
 services:
   pearlink-server:
+    image: ghcr.io/ritolino/pearlink-server:latest
     build: .
     container_name: pearlink-server
     restart: unless-stopped

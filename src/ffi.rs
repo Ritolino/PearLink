@@ -2,7 +2,7 @@ use crate::config::{load_or_default, resolve_data_dir, save_config, AppConfig};
 use crate::diagnostics::DiagnosticLog;
 use crate::network::rendezvous::{
     spawn_report_transfer, start_server_receive_session_with_diag,
-    start_server_send_session_with_diag, test_server_connection,
+    start_server_send_session_with_diag, test_server_connection, TransferReportPayload,
 };
 use crate::network::{
     create_answer_with_diag, create_offer_with_diag, init_crypto, spawn_pause_sync, OfferSession,
@@ -13,7 +13,7 @@ use crate::storage::manifest::{
     record_interrupted_send, remove_interrupted_send, InterruptedSend,
 };
 use crate::transfer::{
-    receive_file_with_control, send_file_with_control, TransferControl,
+    receive_file_with_verify, send_file_with_verify, TransferControl,
 };
 use serde::Serialize;
 use std::ffi::{c_char, c_void, CStr, CString};
@@ -80,6 +80,10 @@ enum CoreEvent {
         conn_kind: String,
         total: u64,
         is_sender: bool,
+    },
+    VerifyProgress {
+        done: u64,
+        total: u64,
     },
     Progress {
         done: u64,
@@ -286,6 +290,7 @@ pub extern "C" fn pearlink_core_start_offer(handle: *mut PearLinkCoreHandle) {
         return;
     };
 
+    h.diag.begin_transfer_session("send", "manual");
     h.diag.push("Generating connection code...");
     let sink = h.sink;
     let diag = h.diag.clone();
@@ -350,14 +355,28 @@ async fn run_send_on_link(
 
     let last_done = Arc::new(AtomicU64::new(0));
     let last_done_cb = last_done.clone();
+    let started_at = Instant::now();
     let mut last_ui = Instant::now() - Duration::from_secs(1);
-    let res = send_file_with_control(&mut link, &file, chunk_size, &nick, &ctrl, |done, tot| {
-        last_done_cb.store(done, Ordering::Relaxed);
-        if last_ui.elapsed() >= Duration::from_millis(80) || done == tot {
-            sink.emit(&CoreEvent::Progress { done, total: tot });
-            last_ui = Instant::now();
-        }
-    })
+    let res = send_file_with_verify(
+        &mut link,
+        &file,
+        chunk_size,
+        &nick,
+        &ctrl,
+        |v_done, v_tot| {
+            sink.emit(&CoreEvent::VerifyProgress {
+                done: v_done,
+                total: v_tot,
+            });
+        },
+        |done, tot| {
+            last_done_cb.store(done, Ordering::Relaxed);
+            if last_ui.elapsed() >= Duration::from_millis(80) || done == tot {
+                sink.emit(&CoreEvent::Progress { done, total: tot });
+                last_ui = Instant::now();
+            }
+        },
+    )
     .await;
     link.close().await;
 
@@ -373,19 +392,29 @@ async fn run_send_on_link(
                 spawn_report_transfer(
                     srv_url,
                     srv_tok,
-                    summary.bytes_transferred,
-                    summary.duration_secs,
-                    summary.avg_mb_per_sec,
-                    conn_label,
-                    true,
-                    receipt,
-                    "send",
+                    TransferReportPayload {
+                        bytes: summary.bytes_transferred,
+                        duration_secs: summary.duration_secs,
+                        avg_mb_s: summary.avg_mb_per_sec,
+                        conn_kind: conn_label,
+                        ok: true,
+                        receipt,
+                        role: "send",
+                        resumed: summary.resumed_from > 0,
+                        cancelled: false,
+                        total_bytes: Some(summary.bytes_transferred),
+                        error_reason: None,
+                        diag_log: None,
+                    },
                 );
             }
             diag.push(&format!(
                 "Transfer completed ({:.2} MB/s)",
                 summary.avg_mb_per_sec
             ));
+            if let Ok(cfg) = h_ref.cfg.lock().map(|g| g.clone()) {
+                diag.save_transfer_session(cfg.transfer_logs_enabled, &cfg.log_dir, "send", "ok");
+            }
             sink.emit(&CoreEvent::Finished {
                 bytes_transferred: summary.bytes_transferred,
                 bytes_sent_this_session: summary.bytes_sent_this_session,
@@ -398,6 +427,7 @@ async fn run_send_on_link(
             });
         }
         Err(e) => {
+            let partial_bytes = last_done.load(Ordering::Relaxed);
             if total > 0 {
                 record_interrupted_send(
                     &h_ref.data_dir,
@@ -405,16 +435,54 @@ async fn run_send_on_link(
                         file_path: file.to_string_lossy().to_string(),
                         file_name: file_name_for_history,
                         total_size: total,
-                        sent_bytes: last_done.load(Ordering::Relaxed),
+                        sent_bytes: partial_bytes,
                         updated_unix: current_unix_secs(),
                     },
                 );
             }
-            if let Some((srv_url, srv_tok)) = report_ctx {
-                spawn_report_transfer(srv_url, srv_tok, 0, 0.0, 0.0, conn_label, false, receipt, "send");
-            }
             let msg = e.to_string();
+            let is_cancelled = ctrl.is_cancelled()
+                || matches!(
+                    e,
+                    crate::transfer::TransferError::Cancelled
+                        | crate::transfer::TransferError::Rejected
+                );
             diag.push(&format!("Error: {msg}"));
+            if let Ok(cfg) = h_ref.cfg.lock().map(|g| g.clone()) {
+                let outcome = if is_cancelled { "cancelled" } else { "err" };
+                diag.save_transfer_session(
+                    cfg.transfer_logs_enabled,
+                    &cfg.log_dir,
+                    "send",
+                    outcome,
+                );
+            }
+            if let Some((srv_url, srv_tok)) = report_ctx {
+                let dur = started_at.elapsed().as_secs_f64();
+                let avg = if dur > 0.05 && partial_bytes > 0 {
+                    (partial_bytes as f64 / 1_048_576.0) / dur
+                } else {
+                    0.0
+                };
+                spawn_report_transfer(
+                    srv_url,
+                    srv_tok,
+                    TransferReportPayload {
+                        bytes: partial_bytes,
+                        duration_secs: dur,
+                        avg_mb_s: avg,
+                        conn_kind: conn_label,
+                        ok: false,
+                        receipt,
+                        role: "send",
+                        resumed: false,
+                        cancelled: is_cancelled,
+                        total_bytes: (total > 0).then_some(total),
+                        error_reason: (!is_cancelled).then(|| msg.clone()),
+                        diag_log: (!is_cancelled).then(|| diag.export_text()),
+                    },
+                );
+            }
             sink.emit(&CoreEvent::Error { message: msg });
         }
     }
@@ -441,9 +509,14 @@ async fn run_receive_on_link(
     let peer_closed_during_prompt = Arc::new(AtomicBool::new(false));
     let peer_closed_flag = peer_closed_during_prompt.clone();
     let ctrl_prompt = ctrl.clone();
+    let last_done = Arc::new(AtomicU64::new(0));
+    let last_done_cb = last_done.clone();
+    let recv_total = Arc::new(AtomicU64::new(0));
+    let recv_total_cb = recv_total.clone();
+    let started_at = Instant::now();
     let mut last_ui = Instant::now();
 
-    let res = receive_file_with_control(
+    let res = receive_file_with_verify(
         &mut link,
         &download_dir,
         &ctrl,
@@ -493,7 +566,15 @@ async fn run_receive_on_link(
             }
             accepted
         },
+        |v_done, v_tot| {
+            sink.emit(&CoreEvent::VerifyProgress {
+                done: v_done,
+                total: v_tot,
+            });
+        },
         |done, total| {
+            last_done_cb.store(done, Ordering::Relaxed);
+            recv_total_cb.store(total, Ordering::Relaxed);
             if last_ui.elapsed() >= Duration::from_millis(80) || done == total {
                 last_ui = Instant::now();
                 sink.emit(&CoreEvent::Progress { done, total });
@@ -517,19 +598,29 @@ async fn run_receive_on_link(
                 spawn_report_transfer(
                     srv_url,
                     srv_tok,
-                    summary.bytes_transferred,
-                    summary.duration_secs,
-                    summary.avg_mb_per_sec,
-                    conn_label,
-                    true,
-                    receipt,
-                    "recv",
+                    TransferReportPayload {
+                        bytes: summary.bytes_transferred,
+                        duration_secs: summary.duration_secs,
+                        avg_mb_s: summary.avg_mb_per_sec,
+                        conn_kind: conn_label,
+                        ok: true,
+                        receipt,
+                        role: "recv",
+                        resumed: summary.resumed_from > 0,
+                        cancelled: false,
+                        total_bytes: Some(summary.bytes_transferred),
+                        error_reason: None,
+                        diag_log: None,
+                    },
                 );
             }
             diag.push(&format!(
                 "Transfer completed ({:.2} MB/s)",
                 summary.avg_mb_per_sec
             ));
+            if let Ok(cfg) = h_ref.cfg.lock().map(|g| g.clone()) {
+                diag.save_transfer_session(cfg.transfer_logs_enabled, &cfg.log_dir, "recv", "ok");
+            }
             sink.emit(&CoreEvent::Finished {
                 bytes_transferred: summary.bytes_transferred,
                 bytes_sent_this_session: summary.bytes_sent_this_session,
@@ -542,9 +633,6 @@ async fn run_receive_on_link(
             });
         }
         Err(e) => {
-            if let Some((srv_url, srv_tok)) = report_ctx {
-                spawn_report_transfer(srv_url, srv_tok, 0, 0.0, 0.0, conn_label, false, receipt, "recv");
-            }
             let msg = if matches!(e, crate::transfer::TransferError::Rejected)
                 && peer_closed_during_prompt.load(Ordering::Relaxed)
             {
@@ -552,7 +640,50 @@ async fn run_receive_on_link(
             } else {
                 e.to_string()
             };
+            let is_cancelled = ctrl.is_cancelled()
+                || matches!(
+                    e,
+                    crate::transfer::TransferError::Cancelled
+                        | crate::transfer::TransferError::Rejected
+                );
             diag.push(&format!("Error: {msg}"));
+            if let Ok(cfg) = h_ref.cfg.lock().map(|g| g.clone()) {
+                let outcome = if is_cancelled { "cancelled" } else { "err" };
+                diag.save_transfer_session(
+                    cfg.transfer_logs_enabled,
+                    &cfg.log_dir,
+                    "recv",
+                    outcome,
+                );
+            }
+            if let Some((srv_url, srv_tok)) = report_ctx {
+                let partial_bytes = last_done.load(Ordering::Relaxed);
+                let tot_bytes = recv_total.load(Ordering::Relaxed);
+                let dur = started_at.elapsed().as_secs_f64();
+                let avg = if dur > 0.05 && partial_bytes > 0 {
+                    (partial_bytes as f64 / 1_048_576.0) / dur
+                } else {
+                    0.0
+                };
+                spawn_report_transfer(
+                    srv_url,
+                    srv_tok,
+                    TransferReportPayload {
+                        bytes: partial_bytes,
+                        duration_secs: dur,
+                        avg_mb_s: avg,
+                        conn_kind: conn_label,
+                        ok: false,
+                        receipt,
+                        role: "recv",
+                        resumed: false,
+                        cancelled: is_cancelled,
+                        total_bytes: (tot_bytes > 0).then_some(tot_bytes),
+                        error_reason: (!is_cancelled).then(|| msg.clone()),
+                        diag_log: (!is_cancelled).then(|| diag.export_text()),
+                    },
+                );
+            }
             sink.emit(&CoreEvent::Error { message: msg });
         }
     }
@@ -676,6 +807,7 @@ pub extern "C" fn pearlink_core_start_receive(
         return;
     };
 
+    h.diag.begin_transfer_session("recv", "manual");
     h.diag.push("Generating response code...");
     let sink = h.sink;
     let diag = h.diag.clone();
@@ -801,6 +933,7 @@ pub extern "C" fn pearlink_core_start_server_send(
     let diag = h.diag.clone();
     let handle_addr = handle as usize;
 
+    diag.begin_transfer_session("send", "server");
     diag.push("Creating 6-digit pairing room on rendezvous server...");
 
     h.rt.spawn(async move {
@@ -883,6 +1016,7 @@ pub extern "C" fn pearlink_core_start_server_receive(
     let sink = h.sink;
     let diag = h.diag.clone();
     let handle_addr = handle as usize;
+    diag.begin_transfer_session("recv", "server");
     diag.push("Joining pairing room on rendezvous server...");
 
     h.rt.spawn(async move {

@@ -9,7 +9,8 @@ use sha2::{Digest, Sha256};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use thiserror::Error;
 use tokio::fs::{File, OpenOptions};
@@ -119,6 +120,9 @@ pub enum ControlMsg {
         nickname: String,
     },
     Accept,
+    ResumeVerifying {
+        resume_offset: u64,
+    },
     AcceptResume {
         resume_offset: u64,
         prefix_sha256: String,
@@ -226,20 +230,66 @@ fn bytes_to_hex(bytes: &[u8]) -> String {
     s
 }
 
-async fn hash_prefix(file: &mut File, len: u64, buf: &mut [u8]) -> Result<Sha256, TransferError> {
-    file.seek(std::io::SeekFrom::Start(0)).await?;
-    let mut hasher = Sha256::new();
-    let mut rem = len;
-    while rem > 0 {
-        let to_read = (rem as usize).min(buf.len());
-        let n = file.read(&mut buf[..to_read]).await?;
-        if n == 0 {
-            return Err(TransferError::InvalidChunkSequence);
+async fn hash_prefix_blocking<V>(
+    path: PathBuf,
+    len: u64,
+    ctrl: &TransferControl,
+    mut on_verify: V,
+) -> Result<Sha256, TransferError>
+where
+    V: FnMut(u64, u64),
+{
+    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let cancel_worker = cancel_flag.clone();
+    let progress_bytes = Arc::new(AtomicU64::new(0));
+    let progress_worker = progress_bytes.clone();
+
+    on_verify(0, len);
+
+    let mut handle = tokio::task::spawn_blocking(move || -> Result<Sha256, TransferError> {
+        use std::io::Read;
+        let mut f = std::fs::File::open(&path)?;
+        let mut hasher = Sha256::new();
+        let mut buf = vec![0u8; 4 * 1024 * 1024];
+        let mut rem = len;
+        let mut done: u64 = 0;
+
+        while rem > 0 {
+            if cancel_worker.load(Ordering::Relaxed) {
+                return Err(TransferError::Cancelled);
+            }
+            let to_read = (rem as usize).min(buf.len());
+            let n = f.read(&mut buf[..to_read])?;
+            if n == 0 {
+                return Err(TransferError::InvalidChunkSequence);
+            }
+            hasher.update(&buf[..n]);
+            rem -= n as u64;
+            done += n as u64;
+            progress_worker.store(done, Ordering::Relaxed);
         }
-        hasher.update(&buf[..n]);
-        rem -= n as u64;
+        Ok(hasher)
+    });
+
+    let mut ticker = tokio::time::interval(Duration::from_millis(120));
+    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+
+    loop {
+        tokio::select! {
+            res = &mut handle => {
+                let hasher = res.map_err(|e| TransferError::Transport(e.to_string()))??;
+                on_verify(len, len);
+                return Ok(hasher);
+            }
+            _ = ctrl.wait_cancelled() => {
+                cancel_flag.store(true, Ordering::Relaxed);
+                return Err(TransferError::Cancelled);
+            }
+            _ = ticker.tick() => {
+                on_verify(progress_bytes.load(Ordering::Relaxed), len);
+            }
+        }
     }
-    Ok(hasher)
 }
 
 async fn send_control<L: TransportLink>(link: &mut L, msg: &ControlMsg) -> Result<(), TransferError> {
@@ -277,10 +327,27 @@ pub async fn send_file_with_control<L, P>(
     chunk_size: usize,
     nickname: &str,
     ctrl: &TransferControl,
+    on_progress: P,
+) -> Result<TransferSummary, TransferError>
+where
+    L: TransportLink,
+    P: FnMut(u64, u64),
+{
+    send_file_with_verify(link, path, chunk_size, nickname, ctrl, |_, _| {}, on_progress).await
+}
+
+pub async fn send_file_with_verify<L, V, P>(
+    link: &mut L,
+    path: &Path,
+    chunk_size: usize,
+    nickname: &str,
+    ctrl: &TransferControl,
+    mut on_verify: V,
     mut on_progress: P,
 ) -> Result<TransferSummary, TransferError>
 where
     L: TransportLink,
+    V: FnMut(u64, u64),
     P: FnMut(u64, u64),
 {
     let meta = tokio::fs::metadata(path).await?;
@@ -321,10 +388,28 @@ where
     let mut chunk_index: u64 = 0;
     let mut resumed_from: u64 = 0;
 
-    let initial_ctrl = tokio::select! {
+    let mut initial_ctrl = tokio::select! {
         _ = ctrl.wait_cancelled() => return Err(TransferError::Cancelled),
         res = recv_control(link) => res?,
     };
+    let mut precomputed_hash: Option<(u64, Sha256, String)> = None;
+    if let ControlMsg::ResumeVerifying { resume_offset } = initial_ctrl {
+        let valid_alignment = resume_offset > 0
+            && resume_offset < total_size
+            && resume_offset % (chunk_size as u64) == 0;
+        if valid_alignment {
+            let prefix_hasher =
+                hash_prefix_blocking(path.to_path_buf(), resume_offset, ctrl, &mut on_verify)
+                    .await?;
+            let hex = bytes_to_hex(&prefix_hasher.clone().finalize());
+            precomputed_hash = Some((resume_offset, prefix_hasher, hex));
+        }
+        initial_ctrl = tokio::select! {
+            _ = ctrl.wait_cancelled() => return Err(TransferError::Cancelled),
+            res = recv_control(link) => res?,
+        };
+    }
+
     match initial_ctrl {
         ControlMsg::Accept => {}
         ControlMsg::AcceptResume {
@@ -335,14 +420,27 @@ where
                 && resume_offset < total_size
                 && resume_offset % (chunk_size as u64) == 0;
             if valid_alignment {
-                let prefix_hasher = hash_prefix(&mut file, resume_offset, &mut read_buf).await?;
-                let actual_prefix_hex = bytes_to_hex(&prefix_hasher.clone().finalize());
+                let (prefix_hasher, actual_prefix_hex) = match precomputed_hash {
+                    Some((off, h, hex)) if off == resume_offset => (h, hex),
+                    _ => {
+                        let h = hash_prefix_blocking(
+                            path.to_path_buf(),
+                            resume_offset,
+                            ctrl,
+                            &mut on_verify,
+                        )
+                        .await?;
+                        let hex = bytes_to_hex(&h.clone().finalize());
+                        (h, hex)
+                    }
+                };
                 if actual_prefix_hex.eq_ignore_ascii_case(&prefix_sha256) {
                     send_control(link, &ControlMsg::ResumeConfirmed { ok: true }).await?;
                     hasher = prefix_hasher;
                     offset = resume_offset;
                     chunk_index = resume_offset / (chunk_size as u64);
                     resumed_from = resume_offset;
+                    file.seek(std::io::SeekFrom::Start(offset)).await?;
                     on_progress(offset, total_size);
                 } else {
                     send_control(link, &ControlMsg::ResumeConfirmed { ok: false }).await?;
@@ -444,11 +542,28 @@ pub async fn receive_file_with_control<L, A, P>(
     out_dir: &Path,
     ctrl: &TransferControl,
     accept_cb: A,
+    on_progress: P,
+) -> Result<TransferSummary, TransferError>
+where
+    L: TransportLink,
+    A: FnOnce(&IncomingOffer) -> bool,
+    P: FnMut(u64, u64),
+{
+    receive_file_with_verify(link, out_dir, ctrl, accept_cb, |_, _| {}, on_progress).await
+}
+
+pub async fn receive_file_with_verify<L, A, V, P>(
+    link: &mut L,
+    out_dir: &Path,
+    ctrl: &TransferControl,
+    accept_cb: A,
+    mut on_verify: V,
     mut on_progress: P,
 ) -> Result<TransferSummary, TransferError>
 where
     L: TransportLink,
     A: FnOnce(&IncomingOffer) -> bool,
+    V: FnMut(u64, u64),
     P: FnMut(u64, u64),
 {
     let (transfer_id, raw_name, total_size, chunk_size, quick_sig, nickname) =
@@ -510,10 +625,20 @@ where
         if let Some((res_dest, res_off)) = resumable {
             let res_part = part_path(&res_dest);
             let res_mpath = manifest_path(&res_dest);
-            let mut f = OpenOptions::new().read(true).write(true).open(&res_part).await?;
-            f.set_len(res_off).await?;
-            let mut buf = vec![0u8; chunk_size];
-            let prefix_hasher = hash_prefix(&mut f, res_off, &mut buf).await?;
+            {
+                let f = OpenOptions::new().write(true).open(&res_part).await?;
+                f.set_len(res_off).await?;
+            }
+            send_control(
+                link,
+                &ControlMsg::ResumeVerifying {
+                    resume_offset: res_off,
+                },
+            )
+            .await?;
+
+            let prefix_hasher =
+                hash_prefix_blocking(res_part.clone(), res_off, ctrl, &mut on_verify).await?;
             let prefix_hex = bytes_to_hex(&prefix_hasher.clone().finalize());
 
             send_control(
@@ -539,7 +664,6 @@ where
                     )
                 }
                 ControlMsg::ResumeConfirmed { ok: false } => {
-                    drop(f);
                     let fresh_part = part_path(&res_dest);
                     let _ = File::create(&fresh_part).await?;
                     (

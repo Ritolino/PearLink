@@ -937,6 +937,7 @@ fn build_pinned_client_config(expected_fp: &str) -> Result<ClientConfig, Network
 
 #[cfg(test)]
 mod tests {
+    #[cfg(target_os = "macos")]
     use super::*;
 
     #[cfg(target_os = "macos")]

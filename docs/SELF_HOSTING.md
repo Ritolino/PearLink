@@ -29,10 +29,11 @@
      chown 65532:65532 ./data
      ```
    - `/data` becomes writable while the rest of the container filesystem remains strictly `read_only: true`.
-4. **Start the container**:
+4. **Start or update the container** (pulls the prebuilt multi-arch image from `ghcr.io/ritolino/pearlink-server:latest`):
    ```bash
-   docker compose up -d
+   docker compose pull && docker compose up -d
    ```
+   *(Prefer building from local source instead? Run `docker compose up -d --build`.)*
 
 ---
 

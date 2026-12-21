@@ -35,6 +35,10 @@ pub struct AppConfig {
     pub server_token: String,
     #[serde(default)]
     pub auto_accept: bool,
+    #[serde(default)]
+    pub transfer_logs_enabled: bool,
+    #[serde(default)]
+    pub log_dir: PathBuf,
 }
 
 impl AppConfig {
@@ -58,6 +62,8 @@ impl AppConfig {
             server_url: String::new(),
             server_token: String::new(),
             auto_accept: false,
+            transfer_logs_enabled: false,
+            log_dir: default_log_dir(data_dir),
         }
     }
 
@@ -118,10 +124,32 @@ fn ensure_writable(dir: &Path) -> bool {
     }
 }
 
+/// Resolves the default directory for per-transfer diagnostic logs.
+/// On Windows/Linux prefers a portable `Logs` folder next to the executable
+/// when writable, otherwise falls back to `data_dir/Logs`. On macOS always
+/// uses `data_dir/Logs` to avoid writing inside the app bundle.
+pub fn default_log_dir(data_dir: &Path) -> PathBuf {
+    #[cfg(not(target_os = "macos"))]
+    {
+        if let Some(candidate) = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(|p| p.join("Logs")))
+        {
+            if ensure_writable(&candidate) {
+                return candidate;
+            }
+        }
+    }
+    data_dir.join("Logs")
+}
+
 pub fn load_or_default(data_dir: &Path) -> AppConfig {
     let path = data_dir.join("config.json");
     if let Ok(raw) = fs::read_to_string(&path) {
-        if let Ok(cfg) = serde_json::from_str::<AppConfig>(&raw) {
+        if let Ok(mut cfg) = serde_json::from_str::<AppConfig>(&raw) {
+            if cfg.log_dir.as_os_str().is_empty() {
+                cfg.log_dir = default_log_dir(data_dir);
+            }
             return cfg;
         }
     }
@@ -156,10 +184,33 @@ mod tests {
         let mut cfg = AppConfig::with_data_dir(&dir);
         cfg.nickname = "Rito".to_string();
         cfg.stun_enabled = false;
+        cfg.transfer_logs_enabled = true;
+        cfg.log_dir = dir.join("Logs");
         save_config(&dir, &cfg).unwrap();
         let loaded = load_or_default(&dir);
         assert_eq!(loaded.nickname, "Rito");
         assert!(!loaded.stun_enabled);
+        assert!(loaded.transfer_logs_enabled);
+        assert_eq!(loaded.log_dir, cfg.log_dir);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn legacy_config_defaults_transfer_logs_fields() {
+        let dir = std::env::temp_dir().join(format!("pearlink_legacy_cfg_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let legacy_json = serde_json::json!({
+            "nickname": "legacy",
+            "download_dir": dir.join("Downloads"),
+            "stun_enabled": true,
+            "stun_servers": [],
+            "chunk_size": 65536
+        });
+        fs::write(dir.join("config.json"), serde_json::to_string_pretty(&legacy_json).unwrap()).unwrap();
+        let cfg = load_or_default(&dir);
+        assert!(!cfg.transfer_logs_enabled);
+        assert!(!cfg.log_dir.as_os_str().is_empty());
         let _ = fs::remove_dir_all(&dir);
     }
 
